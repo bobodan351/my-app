@@ -1,0 +1,169 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum TestStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+  INVALIDATED
+}
+
+model User {
+  id               String            @id @default(cuid())
+  name             String?
+  email            String?           @unique
+  emailVerified    DateTime?
+  image            String?
+  accounts         Account[]
+  sessions         Session[]
+  role             Role              @default(STUDENT)
+  officialAttempts OfficialAttempt[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Subject {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tests     Test[]
+}
+
+model Test {
+  id                    String     @id @default(cuid())
+  title                 String
+  subjectId             String
+  timeLimitMinutes      Int
+  fullTimeWindowMinutes Int        @default(60)
+  status                TestStatus @default(DRAFT)
+  archivedAt            DateTime?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  firstPublishedAt      DateTime?
+  publishedAt           DateTime?
+
+  subject          Subject           @relation(fields: [subjectId], references: [id])
+  questions        Question[]
+  officialAttempts OfficialAttempt[]
+
+  @@unique([subjectId, title])
+}
+
+model Question {
+  id                 String   @id @default(cuid())
+  testId             String
+  questionText       String
+  correctOptionLabel String
+  marks              Int      @default(1)
+  imageId            String?
+  explanation        String?
+  displayOrder       Int
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  test            Test             @relation(fields: [testId], references: [id], onDelete: Cascade)
+  options         QuestionOption[]
+  officialAnswers OfficialAnswer[]
+
+  @@unique([testId, displayOrder])
+}
+
+model QuestionOption {
+  id           String   @id @default(cuid())
+  questionId   String
+  label        String
+  text         String
+  displayOrder Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  question   Question         @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedBy OfficialAnswer[]
+
+  @@unique([questionId, label])
+  @@unique([questionId, displayOrder])
+}
+
+model OfficialAttempt {
+  id          String        @id @default(cuid())
+  userId      String
+  testId      String
+  status      AttemptStatus @default(IN_PROGRESS)
+  startedAt   DateTime      @default(now())
+  expiresAt   DateTime
+  submittedAt DateTime?
+  score       Int?
+  totalMarks  Int?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  test    Test             @relation(fields: [testId], references: [id], onDelete: Restrict)
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers OfficialAnswer[]
+
+  @@unique([userId, testId])
+}
+
+model OfficialAnswer {
+  id               String   @id @default(cuid())
+  attemptId        String
+  questionId       String
+  selectedOptionId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  attempt        OfficialAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question       Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  selectedOption QuestionOption? @relation(fields: [selectedOptionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+}

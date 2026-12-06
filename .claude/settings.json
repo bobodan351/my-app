@@ -1,0 +1,7 @@
+ {"claudeCode.environmentVariables": [
+  { "name": "ANTHROPIC_BASE_URL", "value": "https://agentrouter.org" },
+  { "name": "ANTHROPIC_AUTH_TOKEN", "value": "sk-Jwc9HXyh7QPpLCpX3FExSvlPEKMxFBdaPqveGYxIgiuppoEW" },
+  { "name": "ANTHROPIC_MODEL", "value": "claude-opus-5-5" },
+  { "name": "ANTHROPIC_SMALL_FAST_MODEL", "value": "claude-opus-5-5" },
+  { "name": "ANTHROPIC_DEFAULT_HAIKU_MODEL", "value": "claude-opus-5-5" }
+]}
