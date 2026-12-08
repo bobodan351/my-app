@@ -24,6 +24,11 @@ enum AttemptStatus {
   INVALIDATED
 }
 
+enum AttemptInvalidationReason {
+  UNPUBLISHED
+  ARCHIVED
+}
+
 model User {
   id               String            @id @default(cuid())
   name             String?
@@ -134,17 +139,18 @@ model QuestionOption {
 }
 
 model OfficialAttempt {
-  id          String        @id @default(cuid())
-  userId      String
-  testId      String
-  status      AttemptStatus @default(IN_PROGRESS)
-  startedAt   DateTime      @default(now())
-  expiresAt   DateTime
-  submittedAt DateTime?
-  score       Int?
-  totalMarks  Int?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id                 String                     @id @default(cuid())
+  userId             String
+  testId             String
+  status             AttemptStatus              @default(IN_PROGRESS)
+  invalidationReason AttemptInvalidationReason?
+  startedAt          DateTime                   @default(now())
+  expiresAt          DateTime
+  submittedAt        DateTime?
+  score              Int?
+  totalMarks         Int?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
 
   test    Test             @relation(fields: [testId], references: [id], onDelete: Restrict)
   user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)

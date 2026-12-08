@@ -11,33 +11,76 @@ export async function POST(
     await requireAdmin();
     const { testId } = await context.params;
     if (!testId || testId.length > 100) {
-      return Response.json({ error: "invalid testId" }, { status: 400 });
+      return Response.json({ error: "Invalid test ID" }, { status: 400 });
     }
-    const test = await db.test.findUnique({
-      where: {
-        id: testId,
-      },
+
+    const result = await db.$transaction(async (tx) => {
+      const test = await tx.test.findUnique({
+        where: { id: testId },
+        select: { id: true, status: true },
+      });
+
+      if (!test) {
+        return { kind: "not-found" as const };
+      }
+
+      if (test.status !== "PUBLISHED") {
+        return { kind: "conflict" as const };
+      }
+
+      const updateResult = await tx.test.updateMany({
+        where: { id: testId, status: "PUBLISHED" },
+        data: {
+          status: "DRAFT",
+          publishedAt: null,
+        },
+      });
+
+      if (updateResult.count !== 1) {
+        return { kind: "conflict" as const };
+      }
+
+      const invalidated = await tx.officialAttempt.updateMany({
+        where: {
+          testId,
+          status: "IN_PROGRESS",
+        },
+        data: {
+          status: "INVALIDATED",
+          invalidationReason: "UNPUBLISHED",
+        },
+      });
+
+      const draftTest = await tx.test.findUniqueOrThrow({
+        where: { id: testId },
+      });
+
+      return {
+        kind: "success" as const,
+        test: draftTest,
+        invalidatedAttempts: invalidated.count,
+      };
     });
-    if (!test) {
+
+    if (result.kind === "not-found") {
       return Response.json({ error: "Test not found" }, { status: 404 });
     }
-    if (test.status !== "PUBLISHED") {
+
+    if (result.kind === "conflict") {
       return Response.json({ error: "Test is not published" }, { status: 409 });
     }
-    const draftTest = await db.test.update({
-      where: {
-        id: testId,
+
+    return Response.json(
+      {
+        test: result.test,
+        invalidatedAttempts: result.invalidatedAttempts,
       },
-      data: {
-        status: "DRAFT",
-        publishedAt: null,
-      },
-    });
-    return Response.json(draftTest, { status: 200 });
+      { status: 200 },
+    );
   } catch (error) {
     if (error instanceof AuthorizationError) {
       return Response.json({ error: error.message }, { status: error.status });
     }
-    return Response.json({ error: "Internal server error" }, { status: 500 });
+    throw error;
   }
 }

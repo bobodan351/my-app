@@ -28,17 +28,74 @@ export async function POST(
       );
     }
     const now = new Date();
-    const publishedTest = await db.test.update({
-      where: {
-        id: testId,
-      },
-      data: {
-        status: "PUBLISHED",
-        publishedAt:  now,
-        firstPublishedAt: test.firstPublishedAt ?? now,
-      },
+    const result = await db.$transaction(async (tx) => {
+      const publishResult = await tx.test.updateMany({
+        where: {
+          id: testId,
+          status: "DRAFT",
+        },
+        data: {
+          status: "PUBLISHED",
+          publishedAt: now,
+          firstPublishedAt: test.firstPublishedAt ?? now,
+        },
+      });
+
+      if (publishResult.count !== 1) {
+        return { kind: "conflict" as const };
+      }
+
+      const resumedAttempts = await tx.officialAttempt.updateMany({
+        where: {
+          testId,
+          status: "INVALIDATED",
+          invalidationReason: "UNPUBLISHED",
+          expiresAt: { gt: now },
+        },
+        data: {
+          status: "IN_PROGRESS",
+          invalidationReason: null,
+        },
+      });
+
+      await tx.officialAttempt.updateMany({
+        where: {
+          testId,
+          status: "INVALIDATED",
+          invalidationReason: "UNPUBLISHED",
+          expiresAt: { lte: now },
+        },
+        data: {
+          status: "EXPIRED",
+          invalidationReason: null,
+        },
+      });
+
+      const publishedTest = await tx.test.findUniqueOrThrow({
+        where: { id: testId },
+      });
+
+      return {
+        kind: "success" as const,
+        test: publishedTest,
+        resumedAttempts: resumedAttempts.count,
+      };
     });
-    return Response.json(publishedTest, { status: 200 });
+
+    if (result.kind === "conflict") {
+      return Response.json(
+        { error: "Only draft tests can be published" },
+        { status: 409 },
+      );
+    }
+
+    return Response.json(
+      {
+        test: result.test,
+        resumedAttempts: result.resumedAttempts,
+      },
+      { status: 200 },
+    );
   } catch (error) {
     console.error("Error publishing test:", error);
     if (error instanceof AuthorizationError) {
