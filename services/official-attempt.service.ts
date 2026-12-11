@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import type { SyncOfficialAnswersInput } from "@/lib/validations/official-answer";
 
 type StartAttemptInput = {
   testId: string;
@@ -188,10 +189,109 @@ export async function startOrResumeOfficialAttempt(input: StartAttemptInput) {
   }
 }
 
+type SyncOfficialAnswersInputWithOwner = SyncOfficialAnswersInput & {
+  attemptId: string;
+  userId: string;
+};
+
+export async function syncOfficialAnswers(
+  input: SyncOfficialAnswersInputWithOwner,
+) {
+  return db.$transaction(async (tx) => {
+    const attempt = await tx.officialAttempt.findUnique({
+      where: { id: input.attemptId },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        expiresAt: true,
+        test: {
+          select: {
+            questions: {
+              select: {
+                id: true,
+                options: {
+                  select: { id: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!attempt || attempt.userId !== input.userId) {
+      throw new OfficialAttemptError("Attempt not found", 404);
+    }
+
+    if (attempt.status !== "IN_PROGRESS") {
+      throw new OfficialAttemptError(
+        "This official attempt is no longer in progress",
+        409,
+      );
+    }
+
+    if (attempt.expiresAt <= new Date()) {
+      await tx.officialAttempt.update({
+        where: { id: attempt.id },
+        data: { status: "EXPIRED" },
+      });
+      throw new OfficialAttemptError("Official attempt has expired", 409);
+    }
+
+    const questions = new Map(
+      attempt.test.questions.map((question) => [
+        question.id,
+        new Set(question.options.map((option) => option.id)),
+      ]),
+    );
+
+    for (const answer of input.answers) {
+      const validOptionIds = questions.get(answer.questionId);
+
+      if (!validOptionIds) {
+        throw new OfficialAttemptError(
+          "Question does not belong to this attempt",
+          400,
+        );
+      }
+
+      if (
+        answer.selectedOptionId !== null &&
+        !validOptionIds.has(answer.selectedOptionId)
+      ) {
+        throw new OfficialAttemptError(
+          "Selected option does not belong to this question",
+          400,
+        );
+      }
+
+      await tx.officialAnswer.upsert({
+        where: {
+          attemptId_questionId: {
+            attemptId: attempt.id,
+            questionId: answer.questionId,
+          },
+        },
+        create: {
+          attemptId: attempt.id,
+          questionId: answer.questionId,
+          selectedOptionId: answer.selectedOptionId,
+        },
+        update: {
+          selectedOptionId: answer.selectedOptionId,
+        },
+      });
+    }
+
+    return { saved: input.answers.length };
+  });
+}
+
 export class OfficialAttemptError extends Error {
   constructor(
     message: string,
-    public status: 404 | 409,
+    public status: 400 | 404 | 409,
   ) {
     super(message);
     this.name = "OfficialAttemptError";
