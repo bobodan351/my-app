@@ -22,8 +22,8 @@ export const apiLimiter = redis
 export const authLimiter = redis
   ? new Ratelimit({
       redis,
-      limiter: Ratelimit.slidingWindow(10, "10 m"),
-      prefix: "rl:auth",
+      limiter: Ratelimit.slidingWindow(20, "10 m"),
+      prefix: "rl:auth-signin",
       analytics: true,
     })
   : null;

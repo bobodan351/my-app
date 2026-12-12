@@ -38,7 +38,10 @@ export async function proxy(request: NextRequest) {
   let limiter = apiLimiter;
   let key = `api:${ip}`;
 
-  if (pathname.startsWith("/api/auth/")) {
+  if (
+    pathname === "/api/auth/signin" ||
+    pathname.startsWith("/api/auth/signin/")
+  ) {
     limiter = authLimiter;
     key = `auth:${ip}`;
   } else if (pathname.includes("/attempts/") && pathname.endsWith("/answers")) {
