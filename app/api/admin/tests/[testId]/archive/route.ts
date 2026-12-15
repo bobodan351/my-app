@@ -1,5 +1,6 @@
 import { requireAdmin, AuthorizationError } from "@/modules/auth/authorization";
 import { db } from "@/lib/db";
+import { invalidatePublishedTests } from "@/lib/published-tests";
 
 export async function POST(
   _request: Request,
@@ -72,7 +73,7 @@ export async function POST(
         { status: 409 },
       );
     }
-
+    invalidatePublishedTests();
     return Response.json(
       {
         test: result.test,

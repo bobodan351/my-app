@@ -15,7 +15,6 @@ export const apiLimiter = redis
       redis,
       limiter: Ratelimit.slidingWindow(100, "1 m"),
       prefix: "rl:api",
-      analytics: true,
     })
   : null;
 
@@ -24,7 +23,6 @@ export const authLimiter = redis
       redis,
       limiter: Ratelimit.slidingWindow(20, "10 m"),
       prefix: "rl:auth-signin",
-      analytics: true,
     })
   : null;
 
@@ -33,7 +31,6 @@ export const mutationLimiter = redis
       redis,
       limiter: Ratelimit.slidingWindow(30, "1 m"),
       prefix: "rl:mutation",
-      analytics: true,
     })
   : null;
 
@@ -42,6 +39,5 @@ export const attemptLimiter = redis
       redis,
       limiter: Ratelimit.slidingWindow(20, "1 m"),
       prefix: "rl:attempt",
-      analytics: true,
     })
   : null;

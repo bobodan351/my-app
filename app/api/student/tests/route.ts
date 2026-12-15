@@ -1,6 +1,7 @@
 import { requireUser, AuthorizationError } from "@/modules/auth/authorization";
 
 import { db } from "@/lib/db";
+import { getPublishedTests } from "@/lib/published-tests";
 
 export async function GET() {
   try {
@@ -8,32 +9,7 @@ export async function GET() {
     if (user.role !== "STUDENT") {
       throw new AuthorizationError("Forbidden", 403);
     }
-    const tests = await db.test.findMany({
-      where: {
-        status: "PUBLISHED",
-      },
-      orderBy: {
-        publishedAt: "desc",
-      },
-      select: {
-        id: true,
-        title: true,
-        timeLimitMinutes: true,
-        fullTimeWindowMinutes: true,
-        publishedAt: true,
-        subject: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-        _count: {
-          select: {
-            questions: true,
-          },
-        },
-      },
-    });
+    const tests = await getPublishedTests();
 
     return Response.json(tests, { status: 200 });
   } catch (error) {

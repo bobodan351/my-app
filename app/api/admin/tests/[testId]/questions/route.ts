@@ -4,6 +4,7 @@ import {
   QuestionServiceError,
 } from "@/services/question.service";
 import { QuestionOutputSchema } from "@/lib/validations/question";
+import { invalidatePublishedTests } from "@/lib/published-tests";
 export async function POST(
   request: Request,
   context: {
@@ -42,6 +43,7 @@ export async function POST(
       testId,
       questionData: validation.data,
     });
+    invalidatePublishedTests()
     return Response.json(savedQuestions, { status: 201 });
   } catch (error) {
     if (error instanceof AuthorizationError) {
