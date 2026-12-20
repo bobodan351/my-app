@@ -5,6 +5,7 @@ import {
   authLimiter,
   attemptLimiter,
   mutationLimiter,
+  questionFormatLimiter,
   rateLimitConfigured,
 } from "@/lib/rate-limit";
 
@@ -44,6 +45,9 @@ export async function proxy(request: NextRequest) {
   ) {
     limiter = authLimiter;
     key = `auth:${ip}`;
+  } else if (pathname.endsWith("/questions/format")) {
+    limiter = questionFormatLimiter;
+    key = `question-format:${ip}`;
   } else if (pathname.includes("/attempts/") && pathname.endsWith("/answers")) {
     limiter = attemptLimiter;
     key = `attempt:${ip}:${pathname}`;

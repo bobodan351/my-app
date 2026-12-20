@@ -41,3 +41,11 @@ export const attemptLimiter = redis
       prefix: "rl:attempt",
     })
   : null;
+
+export const questionFormatLimiter = redis
+  ? new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(5, "10 m"),
+      prefix: "rl:question-format",
+    })
+  : null;
