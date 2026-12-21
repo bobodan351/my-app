@@ -16,7 +16,7 @@
     "@upstash/ratelimit": "^2.2.4",
     "@upstash/redis": "^1.41.1",
     "dotenv": "^18.0.8",
-    "next": "16.4.1",
+    "next": "16.5.3",
     "next-auth": "^5.0.0-beta.32",
     "pg": "^8.23.1",
     "react": "19.3.0",
@@ -29,11 +29,16 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.1",
+    "eslint-config-next": "16.5.3",
     "prettier": "^3.10.1",
     "prisma": "^7.10.1",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "effect": "3.22.1",
+    "fast-uri": "3.1.9"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,

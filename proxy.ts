@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import {
@@ -11,17 +12,47 @@ import {
 
 function getClientIp(request: NextRequest) {
   if (process.env.TRUST_CF_PROXY_IP === "true") {
-    const cloudflareIp = request.headers.get("cf-connecting-ip");
-    if (cloudflareIp) return cloudflareIp.trim();
+    const cloudflareIp = request.headers.get("cf-connecting-ip")?.trim();
+    return cloudflareIp && isIP(cloudflareIp) ? cloudflareIp : "unknown";
   }
 
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+  if (process.env.VERCEL === "1") {
+    const vercelIp = request.headers.get("x-real-ip")?.trim();
+    return vercelIp && isIP(vercelIp) ? vercelIp : "unknown";
+  }
 
   return "unknown";
 }
 
+function hasTrustedOrigin(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      return new URL(origin).origin === request.nextUrl.origin;
+    } catch {
+      return false;
+    }
+  }
+
+  return request.headers.get("sec-fetch-site") === "same-origin";
+}
+
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const method = request.method.toUpperCase();
+  const isMutation = !["GET", "HEAD", "OPTIONS"].includes(method);
+
+  if (
+    isMutation &&
+    !pathname.startsWith("/api/auth/") &&
+    !hasTrustedOrigin(request)
+  ) {
+    return NextResponse.json(
+      { error: "Invalid request origin" },
+      { status: 403 },
+    );
+  }
+
   if (!rateLimitConfigured) {
     if (process.env.NODE_ENV === "production") {
       return NextResponse.json(
@@ -32,8 +63,6 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const pathname = request.nextUrl.pathname;
-  const method = request.method.toUpperCase();
   const ip = getClientIp(request);
 
   let limiter = apiLimiter;
