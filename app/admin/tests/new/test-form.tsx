@@ -247,9 +247,12 @@ export default function CreateTestForm({
                   <p className="mt-1 break-all">
                     Test ID: <code>{createdTest.id}</code>
                   </p>
-                  <p className="mt-2">
-                    Next, add and review questions before publishing.
-                  </p>
+                  <a
+                    className="mt-3 inline-flex min-h-10 items-center rounded-lg bg-emerald-800 px-4 py-2 font-semibold text-white hover:bg-emerald-900"
+                    href={`/admin/tests/${encodeURIComponent(createdTest.id)}/questions`}
+                  >
+                    Add and edit questions
+                  </a>
                 </div>
               )}
 
