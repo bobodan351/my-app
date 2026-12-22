@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 const OPTION_LABELS = ["A", "B", "C", "D", "E", "F"] as const;
@@ -63,13 +64,17 @@ export default function QuestionEditor({
   testTitle: string;
   initialQuestions: EditableQuestion[];
 }) {
+  const router = useRouter();
   const [questions, setQuestions] = useState(initialQuestions);
   const [sourceText, setSourceText] = useState("");
   const [isFormatting, setIsFormatting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [error, setError] = useState("");
   const [reviewWarning, setReviewWarning] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(initialQuestions.length > 0);
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [published, setPublished] = useState(false);
 
   function updateQuestion(
     questionIndex: number,
@@ -81,6 +86,7 @@ export default function QuestionEditor({
       ),
     );
     setSaved(false);
+    setReviewConfirmed(false);
   }
 
   function addQuestion() {
@@ -88,6 +94,7 @@ export default function QuestionEditor({
       current.length < 100 ? [...current, blankQuestion()] : current,
     );
     setSaved(false);
+    setReviewConfirmed(false);
   }
 
   function addGeneratedQuestion(question: EditableQuestion) {
@@ -95,6 +102,7 @@ export default function QuestionEditor({
       current.length < 100 ? [...current, question] : current,
     );
     setSaved(false);
+    setReviewConfirmed(false);
   }
 
   async function formatText(event: FormEvent<HTMLFormElement>) {
@@ -199,6 +207,32 @@ export default function QuestionEditor({
     }
   }
 
+  async function publishTest() {
+    setError("");
+    setPublished(false);
+    setIsPublishing(true);
+
+    try {
+      const response = await fetch(
+        `/api/admin/tests/${encodeURIComponent(testId)}/publish`,
+        { method: "POST" },
+      );
+
+      if (!response.ok) {
+        throw new Error(await getApiError(response));
+      }
+
+      setPublished(true);
+      router.refresh();
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Could not publish test.",
+      );
+    } finally {
+      setIsPublishing(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-zinc-50 px-4 py-10 sm:px-6 lg:py-16">
       <div className="mx-auto max-w-4xl">
@@ -300,6 +334,7 @@ export default function QuestionEditor({
                       current.filter((_, index) => index !== questionIndex),
                     );
                     setSaved(false);
+                    setReviewConfirmed(false);
                   }}
                   type="button"
                 >
@@ -467,6 +502,58 @@ export default function QuestionEditor({
           >
             {isSaving ? "Saving questions…" : "Save questions"}
           </button>
+
+          <section className="rounded-3xl border border-indigo-200 bg-indigo-50 p-6 sm:p-8">
+            <h2 className="text-xl font-semibold text-indigo-950">
+              Review and publish
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-indigo-900">
+              Saving keeps this test as a draft. Publishing makes it available
+              to students. Review the question wording, every option, and each
+              correct answer before publishing.
+            </p>
+            <label className="mt-5 flex items-start gap-3 text-sm leading-6 text-indigo-950">
+              <input
+                checked={reviewConfirmed}
+                className="mt-1 h-4 w-4 accent-indigo-700"
+                disabled={!saved || isSaving || isPublishing}
+                onChange={(event) => setReviewConfirmed(event.target.checked)}
+                type="checkbox"
+              />
+              <span>
+                I reviewed the saved questions and correct answers, and this
+                test is ready for students.
+              </span>
+            </label>
+            <button
+              className="mt-5 min-h-12 w-full rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={
+                !saved ||
+                !reviewConfirmed ||
+                questions.length === 0 ||
+                isSaving ||
+                isPublishing
+              }
+              onClick={publishTest}
+              type="button"
+            >
+              {isPublishing ? "Publishing test…" : "Publish test"}
+            </button>
+            {!saved && (
+              <p className="mt-3 text-sm text-indigo-900">
+                Save your latest question changes before publishing.
+              </p>
+            )}
+          </section>
+
+          {published && (
+            <p
+              className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+              role="status"
+            >
+              Test published. It is now available to students.
+            </p>
+          )}
         </form>
       </div>
     </main>

@@ -14,22 +14,27 @@ export async function POST(
     if (!testId || testId.length > 100) {
       return Response.json({ error: "Test ID is required" }, { status: 400 });
     }
-    const test = await db.test.findUnique({
-      where: {
-        id: testId,
-      },
-    });
-    if (!test) {
-      return Response.json({ error: "Test not found" }, { status: 404 });
-    }
-    if (test.status !== "DRAFT") {
-      return Response.json(
-        { error: "Only draft tests can be published" },
-        { status: 409 },
-      );
-    }
     const now = new Date();
     const result = await db.$transaction(async (tx) => {
+      const test = await tx.test.findUnique({
+        where: { id: testId },
+        select: {
+          status: true,
+          firstPublishedAt: true,
+          _count: { select: { questions: true } },
+        },
+      });
+
+      if (!test) {
+        return { kind: "not-found" as const };
+      }
+      if (test.status !== "DRAFT") {
+        return { kind: "conflict" as const };
+      }
+      if (test._count.questions === 0) {
+        return { kind: "no-questions" as const };
+      }
+
       const publishResult = await tx.test.updateMany({
         where: {
           id: testId,
@@ -83,6 +88,15 @@ export async function POST(
       };
     });
 
+    if (result.kind === "not-found") {
+      return Response.json({ error: "Test not found" }, { status: 404 });
+    }
+    if (result.kind === "no-questions") {
+      return Response.json(
+        { error: "Add and save at least one question before publishing" },
+        { status: 409 },
+      );
+    }
     if (result.kind === "conflict") {
       return Response.json(
         { error: "Only draft tests can be published" },
