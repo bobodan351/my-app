@@ -42,6 +42,9 @@ export default function CreateTestForm({
   const [subjectId, setSubjectId] = useState(initialSubjects[0]?.id ?? "");
   const [timeLimit, setTimeLimit] = useState("30");
   const [windowLimit, setWindowLimit] = useState("60");
+  const [resultReleasePolicy, setResultReleasePolicy] = useState<
+    "AFTER_WINDOW_CLOSE" | "IMMEDIATE"
+  >("AFTER_WINDOW_CLOSE");
   const [isAddingSubject, setIsAddingSubject] = useState(false);
   const [isCreatingTest, setIsCreatingTest] = useState(false);
   const [error, setError] = useState("");
@@ -102,6 +105,7 @@ export default function CreateTestForm({
           subjectId,
           timeLimitMinutes: Number(timeLimit),
           fullTimeWindowMinutes: Number(windowLimit),
+          resultReleasePolicy,
         }),
       });
 
@@ -227,6 +231,38 @@ export default function CreateTestForm({
                     className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-zinc-950 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label
+                  className="mb-2 block text-sm font-medium text-zinc-800"
+                  htmlFor="result-release-policy"
+                >
+                  When students can review correct answers
+                </label>
+                <select
+                  id="result-release-policy"
+                  onChange={(event) =>
+                    setResultReleasePolicy(
+                      event.target.value === "IMMEDIATE"
+                        ? "IMMEDIATE"
+                        : "AFTER_WINDOW_CLOSE",
+                    )
+                  }
+                  value={resultReleasePolicy}
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-zinc-950 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                >
+                  <option value="AFTER_WINDOW_CLOSE">
+                    After the shared test window closes
+                  </option>
+                  <option value="IMMEDIATE">
+                    Immediately after submission
+                  </option>
+                </select>
+                <p className="mt-2 text-sm leading-6 text-zinc-600">
+                  Practice attempts always show review immediately. Official
+                  attempts use this release setting.
+                </p>
               </div>
 
               {error && (

@@ -24,6 +24,16 @@ enum AttemptStatus {
   INVALIDATED
 }
 
+enum AttemptKind {
+  OFFICIAL
+  PRACTICE
+}
+
+enum ResultReleasePolicy {
+  AFTER_WINDOW_CLOSE
+  IMMEDIATE
+}
+
 enum AttemptInvalidationReason {
   UNPUBLISHED
   ARCHIVED
@@ -84,15 +94,16 @@ model Subject {
 }
 
 model Test {
-  id                    String     @id @default(cuid())
+  id                    String              @id @default(cuid())
   title                 String
   subjectId             String
   timeLimitMinutes      Int
-  fullTimeWindowMinutes Int        @default(60)
-  status                TestStatus @default(DRAFT)
+  fullTimeWindowMinutes Int                 @default(60)
+  resultReleasePolicy   ResultReleasePolicy @default(AFTER_WINDOW_CLOSE)
+  status                TestStatus          @default(DRAFT)
   archivedAt            DateTime?
-  createdAt             DateTime   @default(now())
-  updatedAt             DateTime   @updatedAt
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
   firstPublishedAt      DateTime?
   publishedAt           DateTime?
 
@@ -142,6 +153,8 @@ model OfficialAttempt {
   id                 String                     @id @default(cuid())
   userId             String
   testId             String
+  kind               AttemptKind                @default(OFFICIAL)
+  officialKey        String?                    @unique
   status             AttemptStatus              @default(IN_PROGRESS)
   invalidationReason AttemptInvalidationReason?
   startedAt          DateTime                   @default(now())
@@ -156,7 +169,8 @@ model OfficialAttempt {
   user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   answers OfficialAnswer[]
 
-  @@unique([userId, testId])
+  @@index([userId, testId, kind, status])
+  @@index([testId, kind, status, score])
 }
 
 model OfficialAnswer {

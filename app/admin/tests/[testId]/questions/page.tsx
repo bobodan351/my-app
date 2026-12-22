@@ -87,6 +87,12 @@ export default async function EditTestQuestionsPage({ params }: PageProps) {
               This test is available to students. Here is the published question
               set for your review.
             </p>
+            <Link
+              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-indigo-700 px-5 py-2.5 font-semibold text-white transition hover:bg-indigo-800"
+              href={`/admin/tests/${encodeURIComponent(test.id)}/leaderboard`}
+            >
+              View student leaderboard
+            </Link>
           </header>
 
           <ol className="space-y-5">

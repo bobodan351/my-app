@@ -98,6 +98,11 @@ export default async function Home() {
                 <h2 className="mt-2 text-xl font-semibold text-zinc-950">
                   {test.title}
                 </h2>
+                <p className="mt-2 text-sm text-zinc-600">
+                  {test.status === "ARCHIVED"
+                    ? "Practice library"
+                    : "Published test"}
+                </p>
                 <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-zinc-100 pt-5">
                   <div>
                     <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">
@@ -124,6 +129,12 @@ export default async function Home() {
                     </dd>
                   </div>
                 </dl>
+                <Link
+                  className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-indigo-700 px-5 py-2.5 font-semibold text-white transition hover:bg-indigo-800"
+                  href={`/tests/${encodeURIComponent(test.id)}`}
+                >
+                  Open test
+                </Link>
               </li>
             ))}
           </ul>
