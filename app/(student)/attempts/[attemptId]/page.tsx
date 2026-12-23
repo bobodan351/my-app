@@ -16,7 +16,7 @@ export default async function AttemptPage({ params }: PageProps) {
   const session = await auth();
 
   if (!session?.user) {
-    redirect("/api/auth/signin?callbackUrl=%2F");
+    redirect("/signin?callbackUrl=%2Fstudent");
   }
   if (session.user.role !== "STUDENT") {
     redirect("/");

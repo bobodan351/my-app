@@ -25,12 +25,12 @@ export async function POST(
         return { kind: "not-found" as const };
       }
 
-      if (test.status !== "PUBLISHED") {
+      if (test.status === "ARCHIVED") {
         return { kind: "conflict" as const };
       }
 
       const updateResult = await tx.test.updateMany({
-        where: { id: testId, status: "PUBLISHED" },
+        where: { id: testId, status: { in: ["DRAFT", "PUBLISHED"] } },
         data: {
           status: "ARCHIVED",
           archivedAt: new Date(),
@@ -69,7 +69,7 @@ export async function POST(
 
     if (result.kind === "conflict") {
       return Response.json(
-        { error: "Only published tests can be archived" },
+        { error: "This test is already archived or cannot be archived" },
         { status: 409 },
       );
     }

@@ -10,7 +10,12 @@ export async function getPublishedTests() {
   cacheTag(PUBLISHED_TESTS_TAG);
 
   return db.test.findMany({
-    where: { status: { in: ["PUBLISHED", "ARCHIVED"] } },
+    where: {
+      OR: [
+        { status: "PUBLISHED" },
+        { status: "ARCHIVED", publishedAt: { not: null } },
+      ],
+    },
     orderBy: { publishedAt: "desc" },
     select: {
       id: true,

@@ -136,7 +136,7 @@ export default function CreateTestForm({
       <div className="mx-auto max-w-4xl">
         <header className="mb-8">
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-indigo-700">
-            Test Driller · Admin
+            SSBTFF · Admin
           </p>
           <h1 className="mt-3 text-4xl font-semibold tracking-tight text-zinc-950">
             Create a test

@@ -15,7 +15,7 @@ export type EditableQuestion = {
   questionText: string;
   options: EditableOption[];
   correctOptionLabel: OptionLabel;
-  marks: 1;
+  marks: number;
   imageId?: string | null;
   explanation?: string | null;
 };
@@ -244,7 +244,7 @@ export default function QuestionEditor({
             ← Back to test creation
           </a>
           <p className="mt-6 text-sm font-semibold uppercase tracking-[0.2em] text-indigo-700">
-            Test Driller · Admin
+            SSBTFF · Admin
           </p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-zinc-950 sm:text-4xl">
             Edit questions
@@ -361,6 +361,34 @@ export default function QuestionEditor({
                 required
                 value={question.questionText}
               />
+
+              <div className="mt-5 max-w-xs">
+                <label
+                  className="mb-2 block text-sm font-medium text-zinc-800"
+                  htmlFor={`marks-${questionIndex}`}
+                >
+                  Marks for a correct answer
+                </label>
+                <input
+                  className="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-zinc-950 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                  id={`marks-${questionIndex}`}
+                  max={100}
+                  min={1}
+                  onChange={(event) =>
+                    updateQuestion(questionIndex, (current) => ({
+                      ...current,
+                      marks: Number(event.target.value),
+                    }))
+                  }
+                  required
+                  type="number"
+                  value={question.marks}
+                />
+                <p className="mt-1 text-xs text-zinc-500">
+                  Enter a whole number from 1 to 100. Wrong or unanswered
+                  questions earn 0 marks.
+                </p>
+              </div>
 
               <fieldset className="mt-5 space-y-3">
                 <legend className="mb-3 text-sm font-medium text-zinc-800">

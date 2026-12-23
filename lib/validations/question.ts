@@ -26,7 +26,11 @@ const QuestionSchema = z
 
     correctOptionLabel: OptionLabelSchema,
 
-    marks: z.literal(1),
+    marks: z
+      .number()
+      .int("Marks must be a whole number")
+      .min(1, "Each question must be worth at least 1 mark")
+      .max(100, "A question can be worth at most 100 marks"),
 
     imageId: z.string().nullable().optional(),
 

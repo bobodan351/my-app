@@ -25,7 +25,9 @@ export default async function EditTestQuestionsPage({ params }: PageProps) {
   const session = await auth();
 
   if (!session?.user) {
-    redirect("/api/auth/signin?callbackUrl=%2Fadmin%2Ftests%2Fnew");
+    redirect(
+      `/signin?callbackUrl=${encodeURIComponent("/admin/tests/" + (await params).testId + "/questions")}`,
+    );
   }
 
   if (session.user.role !== "ADMIN") {
@@ -50,6 +52,7 @@ export default async function EditTestQuestionsPage({ params }: PageProps) {
       id: true,
       title: true,
       status: true,
+      publishedAt: true,
       questions: {
         orderBy: { displayOrder: "asc" },
         select: {
@@ -71,13 +74,16 @@ export default async function EditTestQuestionsPage({ params }: PageProps) {
     notFound();
   }
 
-  if (test.status === "PUBLISHED") {
+  if (
+    test.status === "PUBLISHED" ||
+    (test.status === "ARCHIVED" && test.publishedAt !== null)
+  ) {
     return (
       <main className="min-h-screen bg-zinc-50 px-4 py-10 sm:px-6 lg:py-16">
         <div className="mx-auto max-w-4xl">
           <header className="mb-8">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-700">
-              Test Driller · Admin
+              SSBTFF · Admin
             </p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-zinc-950 sm:text-4xl">
               Test published
@@ -110,6 +116,9 @@ export default async function EditTestQuestionsPage({ params }: PageProps) {
                 <h2 className="font-semibold text-zinc-950">
                   {index + 1}. {question.questionText}
                 </h2>
+                <p className="mt-2 text-sm text-zinc-600">
+                  {question.marks} mark{question.marks === 1 ? "" : "s"}
+                </p>
                 <ul className="mt-4 space-y-2">
                   {question.options.map((option) => (
                     <li
@@ -174,7 +183,6 @@ export default async function EditTestQuestionsPage({ params }: PageProps) {
     (question) => ({
       ...question,
       correctOptionLabel: toOptionLabel(question.correctOptionLabel),
-      marks: 1,
       options: question.options.map((option) => ({
         label: toOptionLabel(option.label),
         text: option.text,

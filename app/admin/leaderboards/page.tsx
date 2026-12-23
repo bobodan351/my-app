@@ -36,7 +36,7 @@ export default async function AdminLeaderboardsPage({
   const session = await auth();
 
   if (!session?.user) {
-    redirect("/api/auth/signin?callbackUrl=%2Fadmin%2Fleaderboards");
+    redirect("/signin?callbackUrl=%2Fadmin%2Fleaderboards");
   }
   if (session.user.role !== "ADMIN") {
     return (
@@ -78,7 +78,7 @@ export default async function AdminLeaderboardsPage({
         </Link>
         <header className="mb-9 mt-6">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-indigo-700">
-            Test Driller · Admin
+            SSBTFF · Admin
           </p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-zinc-950 sm:text-4xl">
             Leaderboards

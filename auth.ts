@@ -4,7 +4,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { db } from "@/lib/db";
 
 const result = NextAuth({
-  debug: process.env.NODE_ENV !== "production",
+  debug: false,
   adapter: PrismaAdapter(db),
   providers: [Google],
   callbacks: {

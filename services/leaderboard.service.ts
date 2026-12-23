@@ -70,6 +70,7 @@ export async function getAdminTestLeaderboard(testId: string, page = 1) {
         AND attempt."totalMarks" IS NOT NULL
         AND attempt."submittedAt" IS NOT NULL
       ORDER BY
+        (100.0 * attempt."score" / NULLIF(attempt."totalMarks", 0)) DESC,
         attempt."score" DESC,
         (attempt."submittedAt" - attempt."startedAt") ASC,
         attempt."submittedAt" ASC,
@@ -163,10 +164,12 @@ export async function getAdminLeaderboardTestOptions(page = 1) {
         id: true,
         title: true,
         status: true,
+        publishedAt: true,
         updatedAt: true,
         subject: { select: { name: true } },
         _count: {
           select: {
+            questions: true,
             officialAttempts: {
               where: {
                 kind: "OFFICIAL",

@@ -33,10 +33,39 @@ const invalidQuestion = {
 
 const validResult = QuestionOutputSchema.safeParse(validQuestion);
 const invalidResult = QuestionOutputSchema.safeParse(invalidQuestion);
+const customMarksResult = QuestionOutputSchema.safeParse({
+  questions: [{ ...validQuestion.questions[0], marks: 7 }],
+});
+const zeroMarksResult = QuestionOutputSchema.safeParse({
+  questions: [{ ...validQuestion.questions[0], marks: 0 }],
+});
+const fractionalMarksResult = QuestionOutputSchema.safeParse({
+  questions: [{ ...validQuestion.questions[0], marks: 1.5 }],
+});
+const excessiveMarksResult = QuestionOutputSchema.safeParse({
+  questions: [{ ...validQuestion.questions[0], marks: 101 }],
+});
 
 console.log("Valid question:", validResult.success);
 console.log("Invalid question:", invalidResult.success);
+console.log("Custom marks:", customMarksResult.success);
+console.log("Zero marks:", zeroMarksResult.success);
+console.log("Fractional marks:", fractionalMarksResult.success);
+console.log("Excessive marks:", excessiveMarksResult.success);
 
-if (!invalidResult.success) {
-  console.log(invalidResult.error.flatten());
+if (
+  !validResult.success ||
+  invalidResult.success ||
+  !customMarksResult.success ||
+  zeroMarksResult.success ||
+  fractionalMarksResult.success ||
+  excessiveMarksResult.success
+) {
+  if (!invalidResult.success) {
+    console.log(invalidResult.error.flatten());
+  }
+  if (!excessiveMarksResult.success) {
+    console.log(excessiveMarksResult.error.flatten());
+  }
+  process.exitCode = 1;
 }

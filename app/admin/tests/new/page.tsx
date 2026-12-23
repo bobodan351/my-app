@@ -12,7 +12,7 @@ export default async function NewTestPage() {
   const session = await auth();
 
   if (!session?.user) {
-    redirect("/api/auth/signin?callbackUrl=%2Fadmin%2Ftests%2Fnew");
+    redirect("/signin?callbackUrl=%2Fadmin%2Ftests%2Fnew");
   }
 
   if (session.user.role !== "ADMIN") {

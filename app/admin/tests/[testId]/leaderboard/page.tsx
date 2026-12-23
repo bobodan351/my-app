@@ -30,7 +30,9 @@ export default async function AdminLeaderboardPage({
   const session = await auth();
 
   if (!session?.user) {
-    redirect("/api/auth/signin?callbackUrl=%2Fadmin%2Ftests%2Fnew");
+    redirect(
+      `/signin?callbackUrl=${encodeURIComponent("/admin/tests/" + (await params).testId + "/leaderboard")}`,
+    );
   }
   if (session.user.role !== "ADMIN") {
     return (
