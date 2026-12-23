@@ -18,6 +18,12 @@ export default function StudentLayout({
           >
             My tests
           </Link>
+          <Link
+            className="rounded-lg px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
+            href="/student/results"
+          >
+            My results
+          </Link>
         </nav>
       </div>
       {children}

@@ -47,8 +47,11 @@ model User {
   image            String?
   accounts         Account[]
   sessions         Session[]
-  role             Role              @default(STUDENT)
-  officialAttempts OfficialAttempt[]
+  role               Role              @default(STUDENT)
+  emailNotifications Boolean           @default(true)
+  resultNotifications Boolean          @default(true)
+  includeInLeaderboard Boolean         @default(false)
+  officialAttempts   OfficialAttempt[]
 }
 
 model Account {

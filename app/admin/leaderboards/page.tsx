@@ -3,6 +3,10 @@ import {
   getAdminGeneralLeaderboard,
   getAdminLeaderboardTestOptions,
 } from "@/services/leaderboard.service";
+import {
+  buildLeaderboardQueryString,
+  parseLeaderboardFilters,
+} from "@/lib/leaderboard-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -13,6 +17,9 @@ type PageProps = {
   searchParams: Promise<{
     page?: string | string[];
     testsPage?: string | string[];
+    q?: string | string[];
+    from?: string | string[];
+    to?: string | string[];
   }>;
 };
 
@@ -21,8 +28,8 @@ function parsePage(value: string | string[] | undefined) {
   return Number.isInteger(page) && page >= 1 && page <= 100_000 ? page : 1;
 }
 
-function pageHref(page: number, testsPage: number) {
-  const params = new URLSearchParams();
+function pageHref(page: number, testsPage: number, queryString: string) {
+  const params = new URLSearchParams(queryString);
   if (page > 1) params.set("page", String(page));
   if (testsPage > 1) params.set("testsPage", String(testsPage));
   const query = params.toString();
@@ -56,8 +63,14 @@ export default async function AdminLeaderboardsPage({
   const query = await searchParams;
   const page = parsePage(query.page);
   const testsPage = parsePage(query.testsPage);
+  const parsedFilters = parseLeaderboardFilters({
+    q: query.q,
+    from: query.from,
+    to: query.to,
+  });
+  const queryString = buildLeaderboardQueryString(parsedFilters);
   const [general, testOptions] = await Promise.all([
-    getAdminGeneralLeaderboard(page),
+    getAdminGeneralLeaderboard(page, parsedFilters.filters),
     getAdminLeaderboardTestOptions(testsPage),
   ]);
   const previousGeneralPage = general.page > 1 ? general.page - 1 : null;
@@ -66,6 +79,10 @@ export default async function AdminLeaderboardsPage({
   const previousTestsPage = testOptions.page > 1 ? testOptions.page - 1 : null;
   const nextTestsPage =
     testOptions.page < testOptions.totalPages ? testOptions.page + 1 : null;
+  const hasFilters = Boolean(
+    parsedFilters.search || parsedFilters.from || parsedFilters.to,
+  );
+  const generalExportHref = `/api/admin/leaderboards/export${queryString ? `?${queryString}` : ""}`;
 
   return (
     <main className="min-h-screen bg-zinc-50 px-4 py-10 sm:px-6 lg:py-16">
@@ -89,6 +106,75 @@ export default async function AdminLeaderboardsPage({
           </p>
         </header>
 
+        <form
+          action="/admin/leaderboards"
+          className="mb-10 grid gap-4 rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm sm:grid-cols-[1.5fr_1fr_1fr_auto] sm:items-end"
+          method="get"
+        >
+          <div>
+            <label
+              className="mb-2 block text-sm font-medium text-zinc-800"
+              htmlFor="leaderboard-search"
+            >
+              Search students
+            </label>
+            <input
+              className="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-zinc-950 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              defaultValue={parsedFilters.search}
+              id="leaderboard-search"
+              name="q"
+              placeholder="Name or email"
+              type="search"
+            />
+          </div>
+          <div>
+            <label
+              className="mb-2 block text-sm font-medium text-zinc-800"
+              htmlFor="leaderboard-from"
+            >
+              Submitted from
+            </label>
+            <input
+              className="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-zinc-950 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              defaultValue={parsedFilters.from}
+              id="leaderboard-from"
+              name="from"
+              type="date"
+            />
+          </div>
+          <div>
+            <label
+              className="mb-2 block text-sm font-medium text-zinc-800"
+              htmlFor="leaderboard-to"
+            >
+              Submitted to
+            </label>
+            <input
+              className="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-zinc-950 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              defaultValue={parsedFilters.to}
+              id="leaderboard-to"
+              name="to"
+              type="date"
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              className="min-h-11 rounded-xl bg-indigo-700 px-4 py-2.5 font-semibold text-white hover:bg-indigo-800"
+              type="submit"
+            >
+              Apply
+            </button>
+            {hasFilters && (
+              <Link
+                className="inline-flex min-h-11 items-center rounded-xl border border-zinc-300 px-4 py-2.5 font-medium text-zinc-800 hover:bg-zinc-50"
+                href="/admin/leaderboards"
+              >
+                Clear
+              </Link>
+            )}
+          </div>
+        </form>
+
         <section className="mb-12">
           <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -100,17 +186,26 @@ export default async function AdminLeaderboardsPage({
                 points.
               </p>
             </div>
-            <p className="text-sm text-zinc-600">
-              {general.totalStudents}{" "}
-              {general.totalStudents === 1 ? "student" : "students"} with
-              official results
-            </p>
+            <div className="flex items-center gap-3">
+              <p className="text-sm text-zinc-600">
+                {general.totalStudents}{" "}
+                {general.totalStudents === 1 ? "student" : "students"} with
+                official results
+              </p>
+              <a
+                className="rounded-xl border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-50"
+                href={generalExportHref}
+              >
+                Export CSV
+              </a>
+            </div>
           </div>
 
           {general.rows.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-zinc-300 bg-white p-8 text-center text-zinc-600">
-              No official results yet. Rankings appear after students submit
-              official attempts.
+              {hasFilters
+                ? "No students match these filters."
+                : "No official results yet. Rankings appear after students submit official attempts."}
             </div>
           ) : (
             <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm">
@@ -168,7 +263,7 @@ export default async function AdminLeaderboardsPage({
               {previousGeneralPage ? (
                 <Link
                   className="rounded-xl border border-zinc-300 bg-white px-4 py-2 font-medium text-zinc-800 hover:bg-zinc-50"
-                  href={pageHref(previousGeneralPage, testsPage)}
+                  href={pageHref(previousGeneralPage, testsPage, queryString)}
                 >
                   Previous students
                 </Link>
@@ -181,7 +276,7 @@ export default async function AdminLeaderboardsPage({
               {nextGeneralPage ? (
                 <Link
                   className="rounded-xl border border-zinc-300 bg-white px-4 py-2 font-medium text-zinc-800 hover:bg-zinc-50"
-                  href={pageHref(nextGeneralPage, testsPage)}
+                  href={pageHref(nextGeneralPage, testsPage, queryString)}
                 >
                   Next students
                 </Link>
@@ -256,7 +351,7 @@ export default async function AdminLeaderboardsPage({
               {previousTestsPage ? (
                 <Link
                   className="rounded-xl border border-zinc-300 bg-white px-4 py-2 font-medium text-zinc-800 hover:bg-zinc-50"
-                  href={pageHref(page, previousTestsPage)}
+                  href={pageHref(page, previousTestsPage, queryString)}
                 >
                   Previous tests
                 </Link>
@@ -269,7 +364,7 @@ export default async function AdminLeaderboardsPage({
               {nextTestsPage ? (
                 <Link
                   className="rounded-xl border border-zinc-300 bg-white px-4 py-2 font-medium text-zinc-800 hover:bg-zinc-50"
-                  href={pageHref(page, nextTestsPage)}
+                  href={pageHref(page, nextTestsPage, queryString)}
                 >
                   Next tests
                 </Link>

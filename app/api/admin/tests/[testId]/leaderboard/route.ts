@@ -1,5 +1,6 @@
 import { AuthorizationError, requireAdmin } from "@/modules/auth/authorization";
 import { getAdminTestLeaderboard } from "@/services/leaderboard.service";
+import { parseLeaderboardFilters } from "@/lib/leaderboard-query";
 import { z } from "zod";
 
 const pageSchema = z.coerce.number().int().min(1).max(100_000).default(1);
@@ -16,14 +17,22 @@ export async function GET(request: Request, context: RouteContext) {
       return Response.json({ error: "Invalid test ID" }, { status: 400 });
     }
 
-    const page = pageSchema.safeParse(
-      new URL(request.url).searchParams.get("page") ?? "1",
-    );
+    const url = new URL(request.url);
+    const page = pageSchema.safeParse(url.searchParams.get("page") ?? "1");
     if (!page.success) {
       return Response.json({ error: "Invalid page number" }, { status: 400 });
     }
+    const parsed = parseLeaderboardFilters({
+      q: url.searchParams.get("q") ?? undefined,
+      from: url.searchParams.get("from") ?? undefined,
+      to: url.searchParams.get("to") ?? undefined,
+    });
 
-    const leaderboard = await getAdminTestLeaderboard(testId, page.data);
+    const leaderboard = await getAdminTestLeaderboard(
+      testId,
+      page.data,
+      parsed.filters,
+    );
     if (!leaderboard) {
       return Response.json({ error: "Test not found" }, { status: 404 });
     }

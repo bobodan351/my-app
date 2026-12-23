@@ -22,3 +22,7 @@ export const createTestSchema = z.object({
     .enum(["AFTER_WINDOW_CLOSE", "IMMEDIATE"])
     .default("AFTER_WINDOW_CLOSE"),
 });
+
+export const updateTestSchema = createTestSchema;
+
+export type UpdateTestInput = z.infer<typeof updateTestSchema>;

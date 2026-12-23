@@ -57,6 +57,48 @@ export default function AttemptRunner({
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [flaggedIds, setFlaggedIds] = useState<Record<string, boolean>>({});
+  const questionRefs = useRef<Array<HTMLElement | null>>([]);
+  const [timerWarningDismissed, setTimerWarningDismissed] = useState(false);
+
+  const currentQuestion = questions[currentIndex] ?? questions[0];
+  const flaggedCount = questions.filter(
+    (question) => flaggedIds[question.id],
+  ).length;
+
+  const jumpToQuestion = useCallback(
+    (index: number) => {
+      const clamped = Math.max(0, Math.min(questions.length - 1, index));
+      setCurrentIndex(clamped);
+      const target = questionRefs.current[clamped];
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    [questions.length],
+  );
+
+  const jumpToNextUnanswered = useCallback(() => {
+    if (questions.length === 0) return;
+    for (let offset = 1; offset <= questions.length; offset += 1) {
+      const index = (currentIndex + offset) % questions.length;
+      if (!answersRef.current[questions[index].id]) {
+        jumpToQuestion(index);
+        return;
+      }
+    }
+  }, [currentIndex, jumpToQuestion, questions]);
+
+  const toggleFlag = useCallback(
+    (questionId: string) => {
+      setFlaggedIds((current) => ({
+        ...current,
+        [questionId]: !current[questionId],
+      }));
+    },
+    [],
+  );
 
   const unanswered = questions
     .filter((question) => !answers[question.id])
@@ -159,6 +201,91 @@ export default function AttemptRunner({
     return () => window.clearInterval(timer);
   }, [expiresAt, submitAttempt]);
 
+  useEffect(() => {
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (remainingSeconds > 0 && !isSubmitting) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isSubmitting, remainingSeconds]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (showConfirmation) {
+        if (event.key === "Escape") {
+          setShowConfirmation(false);
+        }
+        return;
+      }
+      if (remainingSeconds === 0 || isSubmitting) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (key === "j" || event.key === "ArrowDown") {
+        event.preventDefault();
+        jumpToQuestion(currentIndex + 1);
+      } else if (key === "k" || event.key === "ArrowUp") {
+        event.preventDefault();
+        jumpToQuestion(currentIndex - 1);
+      } else if (key === "f") {
+        event.preventDefault();
+        if (currentQuestion) toggleFlag(currentQuestion.id);
+      } else if (key === "u") {
+        event.preventDefault();
+        jumpToNextUnanswered();
+      } else if (key === "n") {
+        event.preventDefault();
+        const unanswered = questions.find(
+          (question) => !answersRef.current[question.id],
+        );
+        if (unanswered) {
+          jumpToQuestion(
+            questions.findIndex((question) => question.id === unanswered.id),
+          );
+        }
+      } else if (["1", "2", "3", "4", "5", "6"].includes(event.key)) {
+        event.preventDefault();
+        const optionIndex = Number(event.key) - 1;
+        const option = currentQuestion?.options[optionIndex];
+        if (option) {
+          const next = {
+            ...answersRef.current,
+            [currentQuestion.id]: option.id,
+          };
+          answersRef.current = next;
+          setAnswers(next);
+          queueSave();
+        }
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    currentIndex,
+    currentQuestion,
+    isSubmitting,
+    jumpToNextUnanswered,
+    jumpToQuestion,
+    queueSave,
+    questions,
+    remainingSeconds,
+    showConfirmation,
+    toggleFlag,
+  ]);
+
   function chooseAnswer(questionId: string, optionId: string) {
     const next = { ...answersRef.current, [questionId]: optionId };
     answersRef.current = next;
@@ -192,6 +319,105 @@ export default function AttemptRunner({
           </p>
         </header>
 
+        {remainingSeconds <= 300 &&
+          remainingSeconds > 0 &&
+          !timerWarningDismissed && (
+            <div
+              className="mb-5 flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+              role="alert"
+            >
+              <p>
+                <span className="font-semibold">Time warning:</span>{" "}
+                {remainingSeconds <= 60
+                  ? "Less than a minute left."
+                  : "Five minutes or less remaining."}{" "}
+                The test submits automatically when the timer reaches zero.
+              </p>
+              <button
+                className="min-h-9 rounded-lg border border-amber-500 px-3 py-1.5 text-xs font-semibold hover:bg-amber-100"
+                onClick={() => setTimerWarningDismissed(true)}
+                type="button"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+        <section
+          aria-label="Question navigation"
+          className="mb-5 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-zinc-900">
+              Questions
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+                disabled={unanswered.length === 0}
+                onClick={jumpToNextUnanswered}
+                type="button"
+              >
+                Jump to unanswered
+              </button>
+              <button
+                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
+                onClick={() => jumpToQuestion(0)}
+                type="button"
+              >
+                Back to first
+              </button>
+            </div>
+          </div>
+          <ol className="mt-3 flex flex-wrap gap-2">
+            {questions.map((question, index) => {
+              const answered = Boolean(answers[question.id]);
+              const flagged = Boolean(flaggedIds[question.id]);
+              return (
+                <li key={question.id}>
+                  <button
+                    aria-current={
+                      index === currentIndex ? "true" : undefined
+                    }
+                    aria-label={`Question ${question.displayOrder}${answered ? ", answered" : ", unanswered"}${flagged ? ", flagged" : ""}`}
+                    className={`relative min-h-10 min-w-10 rounded-lg border px-2 text-sm font-semibold transition ${
+                      index === currentIndex ? "ring-2 ring-indigo-400 ring-offset-1" : ""
+                    } ${
+                      answered
+                        ? "border-indigo-300 bg-indigo-50 text-indigo-900"
+                        : "border-zinc-300 bg-white text-zinc-700"
+                    }`}
+                    onClick={() => jumpToQuestion(index)}
+                    type="button"
+                  >
+                    {question.displayOrder}
+                    {flagged && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -right-1 -top-1 block h-3 w-3 rounded-full bg-amber-500"
+                      />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-3 text-xs text-zinc-500">
+            Keyboard: <kbd className="font-mono">J</kbd>/<kbd className="font-mono">↓</kbd>{" "}
+            next, <kbd className="font-mono">K</kbd>/<kbd className="font-mono">↑</kbd>{" "}
+            previous, <kbd className="font-mono">U</kbd> or{" "}
+            <kbd className="font-mono">N</kbd> next unanswered,{" "}
+            <kbd className="font-mono">F</kbd> flag,{" "}
+            <kbd className="font-mono">1</kbd>–<kbd className="font-mono">6</kbd> choose
+            option.
+          </p>
+          {flaggedCount > 0 && (
+            <p className="mt-2 text-xs font-medium text-amber-800">
+              {flaggedCount} flagged {flaggedCount === 1 ? "question" : "questions"}.
+            </p>
+          )}
+        </section>
+
         {saveError && (
           <p
             className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
@@ -210,10 +436,17 @@ export default function AttemptRunner({
         </div>
 
         <div className="space-y-5">
-          {questions.map((question) => (
+          {questions.map((question, index) => {
+            const flagged = Boolean(flaggedIds[question.id]);
+            return (
             <fieldset
-              className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8"
+              className={`scroll-mt-36 rounded-3xl border bg-white p-6 shadow-sm sm:p-8 ${
+                flagged ? "border-amber-400 ring-2 ring-amber-200" : "border-zinc-200"
+              }`}
               key={question.id}
+              ref={(element) => {
+                questionRefs.current[index] = element;
+              }}
             >
               <legend className="max-w-full font-semibold leading-7 text-zinc-950">
                 <span className="mr-2 text-indigo-700">
@@ -221,6 +454,20 @@ export default function AttemptRunner({
                 </span>
                 {question.questionText}
               </legend>
+              <div className="mt-2 flex justify-end">
+                <button
+                  aria-pressed={flagged}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                    flagged
+                      ? "border-amber-500 bg-amber-100 text-amber-900"
+                      : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+                  }`}
+                  onClick={() => toggleFlag(question.id)}
+                  type="button"
+                >
+                  {flagged ? "Flagged for review" : "Flag for review"}
+                </button>
+              </div>
               <div className="mt-4 space-y-3">
                 {question.options.map((option) => (
                   <label
@@ -247,7 +494,8 @@ export default function AttemptRunner({
                 ))}
               </div>
             </fieldset>
-          ))}
+            );
+          })}
         </div>
 
         {submitError && (

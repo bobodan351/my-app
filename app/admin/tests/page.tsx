@@ -1,9 +1,13 @@
 import { auth } from "@/auth";
+import { db } from "@/lib/db";
 import { getAdminLeaderboardTestOptions } from "@/services/leaderboard.service";
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import ArchiveTestButton from "./archive-test-button";
+import DeleteTestButton from "./delete-test-button";
+import RestoreTestButton from "./restore-test-button";
+import UnpublishTestButton from "./unpublish-test-button";
 
 export const instant = false;
 
@@ -32,6 +36,18 @@ export default async function AdminTestsPage({ searchParams }: PageProps) {
 
   const query = await searchParams;
   const tests = await getAdminLeaderboardTestOptions(parsePage(query.page));
+  const testIds = tests.tests.map((test) => test.id);
+  const attemptCounts =
+    testIds.length === 0
+      ? []
+      : await db.officialAttempt.groupBy({
+          by: ["testId"],
+          where: { testId: { in: testIds } },
+          _count: { _all: true },
+        });
+  const attemptCountByTestId = new Map(
+    attemptCounts.map((row) => [row.testId, row._count._all]),
+  );
   const activeTests = tests.tests.filter((test) => test.status !== "ARCHIVED");
   const archivedTests = tests.tests.filter(
     (test) => test.status === "ARCHIVED",
@@ -76,6 +92,14 @@ export default async function AdminTestsPage({ searchParams }: PageProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {test.status === "DRAFT" && (
+            <Link
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+              href={`/admin/tests/${encodeURIComponent(test.id)}/edit`}
+            >
+              Edit details
+            </Link>
+          )}
           {!(archived && !test.publishedAt) ? (
             <Link
               className="rounded-lg border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
@@ -94,8 +118,21 @@ export default async function AdminTestsPage({ searchParams }: PageProps) {
               Leaderboard
             </Link>
           )}
+          {test.status === "PUBLISHED" && (
+            <UnpublishTestButton testId={test.id} title={test.title} />
+          )}
           {!archived && (
             <ArchiveTestButton testId={test.id} title={test.title} />
+          )}
+          {archived && (
+            <>
+              <RestoreTestButton testId={test.id} title={test.title} />
+              <DeleteTestButton
+                hasAttempts={(attemptCountByTestId.get(test.id) ?? 0) > 0}
+                testId={test.id}
+                title={test.title}
+              />
+            </>
           )}
         </div>
       </li>
