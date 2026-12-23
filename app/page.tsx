@@ -47,12 +47,20 @@ export default async function Home() {
             Sign in with a student account to see available tests.
           </p>
           {session.user.role === "ADMIN" && (
-            <Link
-              className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-indigo-700 px-5 py-2.5 font-semibold text-white transition hover:bg-indigo-800"
-              href="/admin/tests/new"
-            >
-              Create a test
-            </Link>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-indigo-700 px-5 py-2.5 font-semibold text-white transition hover:bg-indigo-800"
+                href="/admin/tests/new"
+              >
+                Create a test
+              </Link>
+              <Link
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-indigo-300 bg-white px-5 py-2.5 font-semibold text-indigo-800 transition hover:bg-indigo-50"
+                href="/admin/leaderboards"
+              >
+                View leaderboards
+              </Link>
+            </div>
           )}
         </section>
       </main>

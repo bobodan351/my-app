@@ -42,6 +42,7 @@ export default function CreateTestForm({
   const [subjectId, setSubjectId] = useState(initialSubjects[0]?.id ?? "");
   const [timeLimit, setTimeLimit] = useState("30");
   const [windowLimit, setWindowLimit] = useState("60");
+  const [questionCount, setQuestionCount] = useState("");
   const [resultReleasePolicy, setResultReleasePolicy] = useState<
     "AFTER_WINDOW_CLOSE" | "IMMEDIATE"
   >("AFTER_WINDOW_CLOSE");
@@ -105,6 +106,7 @@ export default function CreateTestForm({
           subjectId,
           timeLimitMinutes: Number(timeLimit),
           fullTimeWindowMinutes: Number(windowLimit),
+          questionCount: questionCount.trim() ? Number(questionCount) : null,
           resultReleasePolicy,
         }),
       });
@@ -231,6 +233,28 @@ export default function CreateTestForm({
                     className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-zinc-950 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label
+                  className="mb-2 block text-sm font-medium text-zinc-800"
+                  htmlFor="question-count"
+                >
+                  Questions per student (optional)
+                </label>
+                <input
+                  id="question-count"
+                  min={1}
+                  onChange={(event) => setQuestionCount(event.target.value)}
+                  placeholder="All questions"
+                  type="number"
+                  value={questionCount}
+                  className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-zinc-950 outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                />
+                <p className="mt-2 text-sm leading-6 text-zinc-600">
+                  Leave blank to draw all questions. Set a number to randomly
+                  draw that many from the saved question bank for each student.
+                </p>
               </div>
 
               <div>

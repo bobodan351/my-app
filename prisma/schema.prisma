@@ -99,6 +99,7 @@ model Test {
   subjectId             String
   timeLimitMinutes      Int
   fullTimeWindowMinutes Int                 @default(60)
+  questionCount         Int?
   resultReleasePolicy   ResultReleasePolicy @default(AFTER_WINDOW_CLOSE)
   status                TestStatus          @default(DRAFT)
   archivedAt            DateTime?
@@ -157,6 +158,8 @@ model OfficialAttempt {
   officialKey        String?                    @unique
   status             AttemptStatus              @default(IN_PROGRESS)
   invalidationReason AttemptInvalidationReason?
+  questionOrder      String[]                   @default([])
+  optionOrder        Json?
   startedAt          DateTime                   @default(now())
   expiresAt          DateTime
   submittedAt        DateTime?

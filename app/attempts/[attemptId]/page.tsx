@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
+import { applyAttemptQuestionOrder } from "@/services/official-attempt.service";
 import AttemptRunner from "./attempt-runner";
 
 export const instant = false;
@@ -30,6 +31,8 @@ export default async function AttemptPage({ params }: PageProps) {
       status: true,
       startedAt: true,
       expiresAt: true,
+      questionOrder: true,
+      optionOrder: true,
       test: {
         select: {
           title: true,
@@ -82,6 +85,7 @@ export default async function AttemptPage({ params }: PageProps) {
       answer.selectedOptionId,
     ]),
   );
+  const test = applyAttemptQuestionOrder(attempt.test, attempt);
 
   return (
     <AttemptRunner
@@ -89,8 +93,8 @@ export default async function AttemptPage({ params }: PageProps) {
       attemptKind={attempt.kind}
       expiresAt={attempt.expiresAt.toISOString()}
       initialAnswers={initialAnswers}
-      questions={attempt.test.questions}
-      testTitle={attempt.test.title}
+      questions={test.questions}
+      testTitle={test.title}
     />
   );
 }

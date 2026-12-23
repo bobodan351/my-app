@@ -21,6 +21,7 @@ export async function POST(
         select: {
           status: true,
           firstPublishedAt: true,
+          questionCount: true,
           _count: { select: { questions: true } },
         },
       });
@@ -33,6 +34,12 @@ export async function POST(
       }
       if (test._count.questions === 0) {
         return { kind: "no-questions" as const };
+      }
+      if (
+        test.questionCount !== null &&
+        test.questionCount > test._count.questions
+      ) {
+        return { kind: "question-count-exceeds-bank" as const };
       }
 
       const publishResult = await tx.test.updateMany({
@@ -94,6 +101,15 @@ export async function POST(
     if (result.kind === "no-questions") {
       return Response.json(
         { error: "Add and save at least one question before publishing" },
+        { status: 409 },
+      );
+    }
+    if (result.kind === "question-count-exceeds-bank") {
+      return Response.json(
+        {
+          error:
+            "The configured questions per student exceeds the saved question bank",
+        },
         { status: 409 },
       );
     }

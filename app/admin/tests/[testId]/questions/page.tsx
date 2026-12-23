@@ -88,6 +88,12 @@ export default async function EditTestQuestionsPage({ params }: PageProps) {
               set for your review.
             </p>
             <Link
+              className="mt-3 inline-flex min-h-10 items-center justify-center rounded-xl border border-indigo-300 bg-white px-4 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-50"
+              href="/admin/leaderboards"
+            >
+              All leaderboards
+            </Link>
+            <Link
               className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-indigo-700 px-5 py-2.5 font-semibold text-white transition hover:bg-indigo-800"
               href={`/admin/tests/${encodeURIComponent(test.id)}/leaderboard`}
             >

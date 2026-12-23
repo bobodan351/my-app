@@ -12,6 +12,12 @@ export const createTestSchema = z.object({
     .int("Full time window must be a whole number")
     .min(1, "Full time window must be at least 1 minute")
     .default(60),
+  questionCount: z
+    .number()
+    .int("Question count must be a whole number")
+    .min(1, "Question count must be at least 1")
+    .nullable()
+    .optional(),
   resultReleasePolicy: z
     .enum(["AFTER_WINDOW_CLOSE", "IMMEDIATE"])
     .default("AFTER_WINDOW_CLOSE"),

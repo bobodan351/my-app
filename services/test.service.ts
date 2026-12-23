@@ -6,6 +6,7 @@ type CreateTestInput = {
   timeLimitMinutes: number;
   fullTimeWindowMinutes: number;
   resultReleasePolicy: "AFTER_WINDOW_CLOSE" | "IMMEDIATE";
+  questionCount?: number | null;
 };
 
 export async function createTest(input: CreateTestInput) {
@@ -16,6 +17,7 @@ export async function createTest(input: CreateTestInput) {
       timeLimitMinutes: input.timeLimitMinutes,
       fullTimeWindowMinutes: input.fullTimeWindowMinutes,
       resultReleasePolicy: input.resultReleasePolicy,
+      questionCount: input.questionCount ?? null,
     },
   });
 }

@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import Link from "next/link";
 import CreateTestForm from "./test-form";
 
 export const instant = false;
@@ -37,5 +38,17 @@ export default async function NewTestPage() {
     select: { id: true, name: true },
   });
 
-  return <CreateTestForm initialSubjects={subjects} />;
+  return (
+    <>
+      <div className="mx-auto max-w-4xl px-4 pt-8 sm:px-6">
+        <Link
+          className="text-sm font-medium text-indigo-700 hover:text-indigo-900"
+          href="/admin/leaderboards"
+        >
+          View admin leaderboards
+        </Link>
+      </div>
+      <CreateTestForm initialSubjects={subjects} />
+    </>
+  );
 }

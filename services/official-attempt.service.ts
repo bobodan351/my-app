@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { randomInt } from "node:crypto";
 import { db } from "@/lib/db";
 import type { SyncOfficialAnswersInput } from "@/lib/validations/official-answer";
 
@@ -11,6 +12,172 @@ type SubmitOfficialAttemptInput = {
   attemptId: string;
   userId: string;
 };
+
+function shuffle<T>(values: T[]): T[] {
+  const shuffled = [...values];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = randomInt(index + 1);
+    [shuffled[index], shuffled[swapIndex]] = [
+      shuffled[swapIndex],
+      shuffled[index],
+    ];
+  }
+  return shuffled;
+}
+
+function createAttemptSnapshot(test: {
+  questionCount: number | null;
+  questions: Array<{
+    id: string;
+    displayOrder: number;
+    options: Array<{ id: string; label: string }>;
+  }>;
+}) {
+  const shuffledQuestions = shuffle(test.questions);
+  const selectedQuestions = shuffledQuestions.slice(
+    0,
+    test.questionCount ?? shuffledQuestions.length,
+  );
+  if (
+    selectedQuestions.length !== (test.questionCount ?? test.questions.length)
+  ) {
+    throw new OfficialAttemptError(
+      "The configured question count exceeds the question bank",
+      409,
+    );
+  }
+
+  const questionOrder = selectedQuestions.map((question) => question.id);
+  const optionOrder: Prisma.InputJsonArray = selectedQuestions.map(
+    (question) => ({
+      questionId: question.id,
+      optionIds: shuffle(question.options.map((option) => option.id)),
+    }),
+  );
+
+  return { questionOrder, optionOrder };
+}
+
+function getAttemptQuestionIds(
+  attempt: { questionOrder: string[] },
+  questions: Array<{ id: string }>,
+) {
+  const questionIds =
+    attempt.questionOrder.length > 0
+      ? attempt.questionOrder
+      : questions.map((question) => question.id);
+  const availableIds = new Set(questions.map((question) => question.id));
+
+  if (
+    questionIds.length === 0 ||
+    new Set(questionIds).size !== questionIds.length ||
+    questionIds.some((questionId) => !availableIds.has(questionId))
+  ) {
+    throw new OfficialAttemptError("Attempt question snapshot is invalid", 409);
+  }
+
+  return questionIds;
+}
+
+export function applyAttemptQuestionOrder<
+  T extends {
+    questions: Array<{
+      id: string;
+      options: Array<{ id: string; label: string }>;
+    }>;
+  },
+>(
+  test: T,
+  attempt: { questionOrder: string[]; optionOrder: Prisma.JsonValue | null },
+): T {
+  const questionIds = getAttemptQuestionIds(attempt, test.questions);
+  const questionById = new Map(
+    test.questions.map((question) => [question.id, question]),
+  );
+  const optionIdsByQuestion = new Map<string, string[]>();
+
+  if (attempt.optionOrder !== null) {
+    if (!Array.isArray(attempt.optionOrder)) {
+      throw new OfficialAttemptError("Attempt option snapshot is invalid", 409);
+    }
+    if (attempt.optionOrder.length !== questionIds.length) {
+      throw new OfficialAttemptError("Attempt option snapshot is invalid", 409);
+    }
+
+    for (const entry of attempt.optionOrder) {
+      if (
+        typeof entry !== "object" ||
+        entry === null ||
+        Array.isArray(entry) ||
+        !("questionId" in entry) ||
+        typeof entry.questionId !== "string" ||
+        !("optionIds" in entry) ||
+        !Array.isArray(entry.optionIds) ||
+        !entry.optionIds.every((id) => typeof id === "string")
+      ) {
+        throw new OfficialAttemptError(
+          "Attempt option snapshot is invalid",
+          409,
+        );
+      }
+      if (optionIdsByQuestion.has(entry.questionId)) {
+        throw new OfficialAttemptError(
+          "Attempt option snapshot is invalid",
+          409,
+        );
+      }
+      optionIdsByQuestion.set(entry.questionId, entry.optionIds);
+    }
+    if (
+      questionIds.some((questionId) => !optionIdsByQuestion.has(questionId))
+    ) {
+      throw new OfficialAttemptError("Attempt option snapshot is invalid", 409);
+    }
+  }
+
+  const orderedQuestions = questionIds.map((questionId, index) => {
+    const question = questionById.get(questionId);
+    if (!question) {
+      throw new OfficialAttemptError(
+        "Attempt question snapshot is invalid",
+        409,
+      );
+    }
+
+    const optionIds = optionIdsByQuestion.get(questionId);
+    if (!optionIds) {
+      return { ...question, displayOrder: index + 1 };
+    }
+
+    const optionById = new Map(
+      question.options.map((option) => [option.id, option]),
+    );
+    if (
+      optionIds.length !== question.options.length ||
+      new Set(optionIds).size !== optionIds.length ||
+      optionIds.some((optionId) => !optionById.has(optionId))
+    ) {
+      throw new OfficialAttemptError("Attempt option snapshot is invalid", 409);
+    }
+
+    return {
+      ...question,
+      displayOrder: index + 1,
+      options: optionIds.map((optionId, index) => {
+        const option = optionById.get(optionId);
+        if (!option) {
+          throw new OfficialAttemptError(
+            "Attempt option snapshot is invalid",
+            409,
+          );
+        }
+        return { ...option, label: "ABCDEF"[index] };
+      }),
+    };
+  });
+
+  return { ...test, questions: orderedQuestions };
+}
 
 export function getSharedWindowEndsAt(test: {
   publishedAt: Date | null;
@@ -43,6 +210,7 @@ async function scoreSubmittedAttempt(
               id: true,
               marks: true,
               correctOptionLabel: true,
+              options: { select: { id: true, label: true } },
             },
           },
         },
@@ -50,9 +218,10 @@ async function scoreSubmittedAttempt(
       answers: {
         select: {
           questionId: true,
-          selectedOption: { select: { label: true } },
+          selectedOptionId: true,
         },
       },
+      questionOrder: true,
     },
   });
 
@@ -60,24 +229,42 @@ async function scoreSubmittedAttempt(
     throw new OfficialAttemptError("Attempt not found", 404);
   }
 
-  const selectedLabels = new Map(
+  const selectedOptionIds = new Map(
     attempt.answers.map((answer) => [
       answer.questionId,
-      answer.selectedOption?.label ?? null,
+      answer.selectedOptionId,
     ]),
   );
+  const questionIds = getAttemptQuestionIds(attempt, attempt.test.questions);
+  const questionsById = new Map(
+    attempt.test.questions.map((question) => [question.id, question]),
+  );
+  const questions = questionIds.map((questionId) => {
+    const question = questionsById.get(questionId);
+    if (!question) {
+      throw new OfficialAttemptError(
+        "Attempt question snapshot is invalid",
+        409,
+      );
+    }
+    return question;
+  });
   const totalMarks = attempt.test.questions.reduce(
-    (total, question) => total + question.marks,
-    0,
-  );
-  const score = attempt.test.questions.reduce(
     (total, question) =>
-      total +
-      (selectedLabels.get(question.id) === question.correctOptionLabel
-        ? question.marks
-        : 0),
+      questionIds.includes(question.id) ? total + question.marks : total,
     0,
   );
+  const score = questions.reduce((total, question) => {
+    const correctOption = question.options.find(
+      (option) => option.label === question.correctOptionLabel,
+    );
+    return (
+      total +
+      (correctOption?.id === selectedOptionIds.get(question.id)
+        ? question.marks
+        : 0)
+    );
+  }, 0);
 
   return tx.officialAttempt.update({
     where: { id: attemptId },
@@ -171,6 +358,7 @@ const testSelect = {
   publishedAt: true,
   timeLimitMinutes: true,
   fullTimeWindowMinutes: true,
+  questionCount: true,
   resultReleasePolicy: true,
   questions: {
     orderBy: { displayOrder: "asc" },
@@ -199,6 +387,8 @@ const attemptSelect = {
   status: true,
   startedAt: true,
   expiresAt: true,
+  questionOrder: true,
+  optionOrder: true,
   answers: {
     select: {
       questionId: true,
@@ -261,7 +451,7 @@ export async function startOrResumeOfficialAttempt(input: StartAttemptInput) {
     ) {
       return {
         attempt: existingAttempt,
-        test,
+        test: applyAttemptQuestionOrder(test, existingAttempt),
         created: false,
       };
     }
@@ -295,6 +485,7 @@ export async function startOrResumeOfficialAttempt(input: StartAttemptInput) {
     personalDeadline < sharedCutoff ? personalDeadline : sharedCutoff;
 
   try {
+    const snapshot = createAttemptSnapshot(test);
     const attempt = await db.officialAttempt.create({
       data: {
         userId: input.userId,
@@ -304,13 +495,15 @@ export async function startOrResumeOfficialAttempt(input: StartAttemptInput) {
         status: "IN_PROGRESS",
         startedAt: now,
         expiresAt,
+        questionOrder: snapshot.questionOrder,
+        optionOrder: snapshot.optionOrder,
       },
       select: attemptSelect,
     });
 
     return {
       attempt,
-      test,
+      test: applyAttemptQuestionOrder(test, attempt),
       created: true,
     };
   } catch (error) {
@@ -333,7 +526,7 @@ export async function startOrResumeOfficialAttempt(input: StartAttemptInput) {
       ) {
         return {
           attempt: racedAttempt,
-          test,
+          test: applyAttemptQuestionOrder(test, racedAttempt),
           created: false,
         };
       }
@@ -388,7 +581,11 @@ export async function startPracticeAttempt(input: StartAttemptInput) {
   });
 
   if (existingAttempt && existingAttempt.expiresAt > now) {
-    return { attempt: existingAttempt, test, created: false };
+    return {
+      attempt: existingAttempt,
+      test: applyAttemptQuestionOrder(test, existingAttempt),
+      created: false,
+    };
   }
 
   if (existingAttempt) {
@@ -398,6 +595,7 @@ export async function startPracticeAttempt(input: StartAttemptInput) {
     });
   }
 
+  const snapshot = createAttemptSnapshot(test);
   const attempt = await db.officialAttempt.create({
     data: {
       userId: input.userId,
@@ -406,11 +604,17 @@ export async function startPracticeAttempt(input: StartAttemptInput) {
       status: "IN_PROGRESS",
       startedAt: now,
       expiresAt: new Date(now.getTime() + test.timeLimitMinutes * 60_000),
+      questionOrder: snapshot.questionOrder,
+      optionOrder: snapshot.optionOrder,
     },
     select: attemptSelect,
   });
 
-  return { attempt, test, created: true };
+  return {
+    attempt,
+    test: applyAttemptQuestionOrder(test, attempt),
+    created: true,
+  };
 }
 
 type SyncOfficialAnswersInputWithOwner = SyncOfficialAnswersInput & {
@@ -452,6 +656,7 @@ export async function syncOfficialAnswers(
       select: {
         id: true,
         expiresAt: true,
+        questionOrder: true,
         test: {
           select: {
             questions: {
@@ -479,11 +684,15 @@ export async function syncOfficialAnswers(
       return { kind: "expired" as const, submission };
     }
 
+    const questionIds = getAttemptQuestionIds(attempt, attempt.test.questions);
+    const questionIdsAllowed = new Set(questionIds);
     const questions = new Map(
-      attempt.test.questions.map((question) => [
-        question.id,
-        new Set(question.options.map((option) => option.id)),
-      ]),
+      attempt.test.questions
+        .filter((question) => questionIdsAllowed.has(question.id))
+        .map((question) => [
+          question.id,
+          new Set(question.options.map((option) => option.id)),
+        ]),
     );
 
     for (const answer of input.answers) {
@@ -551,6 +760,8 @@ export async function getStudentAttemptResult(
       submittedAt: true,
       score: true,
       totalMarks: true,
+      questionOrder: true,
+      optionOrder: true,
       test: {
         select: {
           title: true,
@@ -607,6 +818,8 @@ export async function getStudentAttemptResult(
         submittedAt: true,
         score: true,
         totalMarks: true,
+        questionOrder: true,
+        optionOrder: true,
         test: {
           select: {
             title: true,
@@ -666,6 +879,8 @@ export async function getStudentAttemptResult(
         submittedAt: true,
         score: true,
         totalMarks: true,
+        questionOrder: true,
+        optionOrder: true,
         test: {
           select: {
             title: true,
@@ -742,25 +957,46 @@ export async function getStudentAttemptResult(
     return metadata;
   }
 
+  const orderedTest = applyAttemptQuestionOrder(attempt.test, attempt);
+  const questionsById = new Map(
+    attempt.test.questions.map((question) => [question.id, question]),
+  );
   const answersByQuestion = new Map(
     attempt.answers.map((answer) => [answer.questionId, answer.selectedOption]),
   );
   return {
     ...metadata,
-    questions: attempt.test.questions.map((question) => {
-      const selectedOption = answersByQuestion.get(question.id) ?? null;
-      const correctOption =
-        question.options.find(
-          (option) => option.label === question.correctOptionLabel,
-        ) ?? null;
+    questions: orderedTest.questions.map((question, index) => {
+      const sourceQuestion = questionsById.get(question.id);
+      if (!sourceQuestion) {
+        throw new OfficialAttemptError(
+          "Attempt question snapshot is invalid",
+          409,
+        );
+      }
+      const selectedAnswer = answersByQuestion.get(question.id) ?? null;
+      const selectedOption = selectedAnswer
+        ? (question.options.find((option) => option.id === selectedAnswer.id) ??
+          null)
+        : null;
+      const sourceCorrectOption = sourceQuestion.options.find(
+        (option) => option.label === sourceQuestion.correctOptionLabel,
+      );
+      const correctOption = sourceCorrectOption
+        ? (question.options.find(
+            (option) => option.id === sourceCorrectOption.id,
+          ) ?? null)
+        : null;
       return {
         id: question.id,
-        displayOrder: question.displayOrder,
+        displayOrder: index + 1,
         questionText: question.questionText,
         marks: question.marks,
         selectedOption,
         correctOption,
-        isCorrect: selectedOption?.label === question.correctOptionLabel,
+        isCorrect:
+          selectedOption !== null &&
+          sourceCorrectOption?.id === selectedOption.id,
         explanation: question.explanation,
       };
     }),

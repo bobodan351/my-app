@@ -3,6 +3,15 @@ import { db } from "@/lib/db";
 
 const PAGE_SIZE = 50;
 
+type GeneralLeaderboardRow = {
+  userId: string;
+  studentName: string | null;
+  studentEmail: string | null;
+  averagePercentage: number;
+  completedTests: number;
+  totalPoints: number;
+};
+
 type LeaderboardRow = {
   attemptId: string;
   studentName: string | null;
@@ -82,5 +91,100 @@ export async function getAdminTestLeaderboard(testId: string, page = 1) {
       percentage:
         row.totalMarks > 0 ? Math.round((row.score / row.totalMarks) * 100) : 0,
     })),
+  };
+}
+
+export async function getAdminGeneralLeaderboard(page = 1) {
+  const offset = (page - 1) * PAGE_SIZE;
+  const [totalStudents, rows] = await Promise.all([
+    db.$queryRaw<{ total: bigint }[]>(Prisma.sql`
+      SELECT COUNT(*)::bigint AS "total"
+      FROM (
+        SELECT attempt."userId"
+        FROM "OfficialAttempt" AS attempt
+        INNER JOIN "User" AS student ON student."id" = attempt."userId"
+        WHERE attempt."kind" = 'OFFICIAL'::"AttemptKind"
+          AND attempt."status" = 'SUBMITTED'::"AttemptStatus"
+          AND attempt."score" IS NOT NULL
+          AND attempt."totalMarks" > 0
+          AND student."role" = 'STUDENT'::"Role"
+        GROUP BY attempt."userId"
+      ) AS ranked_students
+    `),
+    db.$queryRaw<GeneralLeaderboardRow[]>(Prisma.sql`
+      SELECT
+        student."id" AS "userId",
+        student."name" AS "studentName",
+        student."email" AS "studentEmail",
+        ROUND(AVG(100.0 * attempt."score" / attempt."totalMarks")::numeric, 1)::float8
+          AS "averagePercentage",
+        COUNT(*)::int AS "completedTests",
+        SUM(attempt."score")::int AS "totalPoints"
+      FROM "OfficialAttempt" AS attempt
+      INNER JOIN "User" AS student ON student."id" = attempt."userId"
+      WHERE attempt."kind" = 'OFFICIAL'::"AttemptKind"
+        AND attempt."status" = 'SUBMITTED'::"AttemptStatus"
+        AND attempt."score" IS NOT NULL
+        AND attempt."totalMarks" > 0
+        AND student."role" = 'STUDENT'::"Role"
+      GROUP BY student."id", student."name", student."email"
+      ORDER BY
+        "averagePercentage" DESC,
+        "completedTests" DESC,
+        "totalPoints" DESC,
+        student."id" ASC
+      LIMIT ${PAGE_SIZE}
+      OFFSET ${offset}
+    `),
+  ]);
+
+  const total = Number(totalStudents[0]?.total ?? BigInt(0));
+  return {
+    page,
+    pageSize: PAGE_SIZE,
+    totalStudents: total,
+    totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    rows: rows.map((row, index) => ({
+      ...row,
+      rank: offset + index + 1,
+    })),
+  };
+}
+
+export async function getAdminLeaderboardTestOptions(page = 1) {
+  const offset = (page - 1) * PAGE_SIZE;
+  const [totalTests, tests] = await Promise.all([
+    db.test.count(),
+    db.test.findMany({
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      skip: offset,
+      take: PAGE_SIZE,
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        updatedAt: true,
+        subject: { select: { name: true } },
+        _count: {
+          select: {
+            officialAttempts: {
+              where: {
+                kind: "OFFICIAL",
+                status: "SUBMITTED",
+                score: { not: null },
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    page,
+    pageSize: PAGE_SIZE,
+    totalTests,
+    totalPages: Math.max(1, Math.ceil(totalTests / PAGE_SIZE)),
+    tests,
   };
 }
