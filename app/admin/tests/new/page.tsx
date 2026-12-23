@@ -40,14 +40,14 @@ export default async function NewTestPage() {
 
   return (
     <>
-      <div className="mx-auto max-w-4xl px-4 pt-8 sm:px-6">
+      {/* <div className="mx-auto max-w-4xl px-4 pt-8 sm:px-6">
         <Link
           className="text-sm font-medium text-indigo-700 hover:text-indigo-900"
           href="/admin/leaderboards"
         >
           View admin leaderboards
         </Link>
-      </div>
+      </div> */}
       <CreateTestForm initialSubjects={subjects} />
     </>
   );
