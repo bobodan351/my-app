@@ -1,4 +1,4 @@
-export const SITE_URL = "https://dpdns.org";
+export const SITE_URL = "https://ssbtff.dpdns.org";
 export const SITE_NAME = "SSBTFF";
 
 export const SITE_TITLE =

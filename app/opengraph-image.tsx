@@ -55,7 +55,7 @@ export default function Image() {
           </div>
         </div>
 
-        <div style={{ fontSize: 24, color: "#a5b4fc" }}>dpdns.org</div>
+        <div style={{ fontSize: 24, color: "#a5b4fc" }}>ssbtff.dpdns.org</div>
       </div>
     ),
     {
