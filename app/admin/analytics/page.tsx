@@ -10,6 +10,7 @@ import {
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import LiveActivityPanel from "./live-activity-panel";
 
 export const instant = false;
 
@@ -23,12 +24,6 @@ function parseLimit(value: string | string[] | undefined) {
     return 25;
   }
   return raw;
-}
-
-function formatDuration(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
 function StatCard({
@@ -88,6 +83,23 @@ export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
       getLiveAttempts(now),
     ]);
   const maxBucket = Math.max(1, ...distribution.map((bucket) => bucket.count));
+  const initialLiveSnapshot = {
+    generatedAt: liveSummary.generatedAt.toISOString(),
+    summary: {
+      officialInProgress: liveSummary.officialInProgress,
+      practiceInProgress: liveSummary.practiceInProgress,
+      activeInLastFiveMinutes: liveSummary.activeInLastFiveMinutes,
+      activeSessions: liveSummary.activeSessions,
+      recentWindowMinutes: liveSummary.recentWindowMinutes,
+    },
+    tests: liveTests,
+    attempts: liveAttempts.map((attempt) => ({
+      ...attempt,
+      startedAt: attempt.startedAt.toISOString(),
+      expiresAt: attempt.expiresAt.toISOString(),
+      lastActivityAt: attempt.lastActivityAt.toISOString(),
+    })),
+  };
 
   return (
     <main className="min-h-screen bg-zinc-50 px-4 py-10 sm:px-6 lg:py-16">
@@ -144,174 +156,7 @@ export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
           />
         </section>
 
-        <section className="mb-12">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-2xl font-semibold text-zinc-950">
-                Live activity
-              </h2>
-              <p className="mt-1 text-sm text-zinc-600">
-                Snapshot generated{" "}
-                {liveSummary.generatedAt.toLocaleTimeString()} — reload the
-                page to refresh.
-              </p>
-            </div>
-          </div>
-
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              hint="Official attempts with time remaining"
-              label="Taking official test now"
-              value={liveSummary.officialInProgress}
-            />
-            <StatCard
-              hint="Practice attempts with time remaining"
-              label="Taking practice now"
-              value={liveSummary.practiceInProgress}
-            />
-            <StatCard
-              hint={`Attempts saved in the last ${liveSummary.recentWindowMinutes} minutes`}
-              label="Recently active attempts"
-              value={liveSummary.activeInLastFiveMinutes}
-            />
-            <StatCard
-              hint="Un-expired Auth.js sessions (approximate)"
-              label="Active sessions"
-              value={liveSummary.activeSessions}
-            />
-          </div>
-
-          <div className="mb-8 overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm">
-            <div className="border-b border-zinc-100 px-5 py-4 sm:px-6">
-              <h3 className="font-semibold text-zinc-950">
-                Participation by test
-              </h3>
-            </div>
-            {liveTests.length === 0 ? (
-              <p className="p-6 text-sm text-zinc-600">
-                No official attempts have been started yet.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] border-collapse text-left">
-                  <thead className="bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600">
-                    <tr>
-                      <th className="px-5 py-3 font-semibold">Test</th>
-                      <th className="px-5 py-3 font-semibold">Started</th>
-                      <th className="px-5 py-3 font-semibold">Completed</th>
-                      <th className="px-5 py-3 font-semibold">In progress now</th>
-                      <th className="px-5 py-3 font-semibold">Invalidated</th>
-                      <th className="px-5 py-3 font-semibold">Completion rate</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-100">
-                    {liveTests.map((test) => (
-                      <tr key={test.testId}>
-                        <td className="max-w-[22rem] px-5 py-3">
-                          <p className="truncate font-medium text-zinc-950">
-                            {test.title}
-                          </p>
-                          <p className="text-xs text-zinc-500">
-                            {test.subjectName} · {test.status.toLowerCase()}
-                          </p>
-                        </td>
-                        <td className="px-5 py-3 text-zinc-800">{test.started}</td>
-                        <td className="px-5 py-3 text-zinc-800">{test.completed}</td>
-                        <td className="px-5 py-3">
-                          <span
-                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                              test.inProgressNow > 0
-                                ? "bg-emerald-100 text-emerald-900"
-                                : "bg-zinc-100 text-zinc-600"
-                            }`}
-                          >
-                            {test.inProgressNow}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 text-zinc-800">
-                          {test.invalidated}
-                        </td>
-                        <td className="px-5 py-3 text-zinc-800">
-                          {test.completionRate}%
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm">
-            <div className="border-b border-zinc-100 px-5 py-4 sm:px-6">
-              <h3 className="font-semibold text-zinc-950">
-                Students in a test right now
-              </h3>
-              <p className="mt-1 text-xs text-zinc-500">
-                Showing up to 50 active attempts, ordered by time remaining.
-              </p>
-            </div>
-            {liveAttempts.length === 0 ? (
-              <p className="p-6 text-sm text-zinc-600">
-                Nobody is taking a timed attempt at the moment.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] border-collapse text-left">
-                  <thead className="bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600">
-                    <tr>
-                      <th className="px-5 py-3 font-semibold">Student</th>
-                      <th className="px-5 py-3 font-semibold">Test</th>
-                      <th className="px-5 py-3 font-semibold">Kind</th>
-                      <th className="px-5 py-3 font-semibold">Started</th>
-                      <th className="px-5 py-3 font-semibold">Time left</th>
-                      <th className="px-5 py-3 font-semibold">Last activity</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-100">
-                    {liveAttempts.map((attempt) => (
-                      <tr key={attempt.attemptId}>
-                        <td className="px-5 py-3">
-                          <p className="font-medium text-zinc-950">
-                            {attempt.studentName || "Unnamed student"}
-                          </p>
-                          {attempt.studentEmail && (
-                            <p className="text-xs text-zinc-500">
-                              {attempt.studentEmail}
-                            </p>
-                          )}
-                        </td>
-                        <td className="max-w-[18rem] truncate px-5 py-3 text-zinc-800">
-                          {attempt.testTitle}
-                        </td>
-                        <td className="px-5 py-3">
-                          <span
-                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                              attempt.kind === "OFFICIAL"
-                                ? "bg-indigo-100 text-indigo-800"
-                                : "bg-zinc-100 text-zinc-700"
-                            }`}
-                          >
-                            {attempt.kind === "OFFICIAL" ? "Official" : "Practice"}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 text-sm text-zinc-600">
-                          {attempt.startedAt.toLocaleTimeString()}
-                        </td>
-                        <td className="px-5 py-3 font-mono text-zinc-800">
-                          {formatDuration(attempt.secondsRemaining)}
-                        </td>
-                        <td className="px-5 py-3 text-sm text-zinc-600">
-                          {attempt.lastActivityAt.toLocaleTimeString()}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </section>
+        <LiveActivityPanel initial={initialLiveSnapshot} />
 
         <section className="mb-12">
           <h2 className="text-2xl font-semibold text-zinc-950">
