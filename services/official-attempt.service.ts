@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { randomInt } from "node:crypto";
 import { db } from "@/lib/db";
+import { MAX_ATTEMPT_VIOLATIONS } from "@/lib/exam-guard";
 import type { SyncOfficialAnswersInput } from "@/lib/validations/official-answer";
 
 type StartAttemptInput = {
@@ -278,6 +279,67 @@ async function scoreSubmittedAttempt(
       totalMarks: true,
     },
   });
+}
+
+export async function recordAttemptViolation(input: {
+  attemptId: string;
+  userId: string;
+}) {
+  const result = await db.$transaction(async (tx) => {
+    const attempt = await tx.officialAttempt.findFirst({
+      where: {
+        id: input.attemptId,
+        userId: input.userId,
+        kind: "OFFICIAL",
+      },
+      select: { id: true, status: true, violationCount: true },
+    });
+
+    if (!attempt) {
+      throw new OfficialAttemptError("Attempt not found", 404);
+    }
+
+    if (attempt.status !== "IN_PROGRESS") {
+      return {
+        kind: "not-in-progress" as const,
+        violationCount: attempt.violationCount,
+      };
+    }
+
+    const updated = await tx.officialAttempt.update({
+      where: { id: attempt.id },
+      data: { violationCount: { increment: 1 } },
+      select: { violationCount: true },
+    });
+
+    return { kind: "recorded" as const, violationCount: updated.violationCount };
+  });
+
+  if (result.kind === "not-in-progress") {
+    return {
+      violationCount: result.violationCount,
+      shouldSubmit: false,
+      alreadyFinalized: true,
+    };
+  }
+
+  if (result.violationCount >= MAX_ATTEMPT_VIOLATIONS) {
+    await submitOfficialAttempt({
+      attemptId: input.attemptId,
+      userId: input.userId,
+    });
+    return {
+      violationCount: result.violationCount,
+      shouldSubmit: true,
+      alreadyFinalized: false,
+    };
+  }
+
+  return {
+    violationCount: result.violationCount,
+    shouldSubmit: false,
+    alreadyFinalized: false,
+  };
 }
 
 export async function submitOfficialAttempt(input: SubmitOfficialAttemptInput) {

@@ -1,0 +1,1 @@
+export const MAX_ATTEMPT_VIOLATIONS = 3;

@@ -31,6 +31,7 @@ export default async function AttemptPage({ params }: PageProps) {
       status: true,
       startedAt: true,
       expiresAt: true,
+      violationCount: true,
       questionOrder: true,
       optionOrder: true,
       test: {
@@ -93,6 +94,7 @@ export default async function AttemptPage({ params }: PageProps) {
       attemptKind={attempt.kind}
       expiresAt={attempt.expiresAt.toISOString()}
       initialAnswers={initialAnswers}
+      initialViolationCount={attempt.violationCount}
       questions={test.questions}
       testTitle={test.title}
     />

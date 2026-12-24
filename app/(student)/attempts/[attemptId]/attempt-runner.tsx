@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MAX_ATTEMPT_VIOLATIONS } from "@/lib/exam-guard";
 
 type Question = {
   id: string;
@@ -34,6 +35,7 @@ export default function AttemptRunner({
   attemptKind,
   expiresAt,
   initialAnswers,
+  initialViolationCount,
   questions,
   testTitle,
 }: {
@@ -41,6 +43,7 @@ export default function AttemptRunner({
   attemptKind: "OFFICIAL" | "PRACTICE";
   expiresAt: string;
   initialAnswers: AnswerMap;
+  initialViolationCount: number;
   questions: Question[];
   testTitle: string;
 }) {
@@ -49,6 +52,10 @@ export default function AttemptRunner({
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const saveTimerRef = useRef<number | null>(null);
   const timerSubmitStarted = useRef(false);
+  const submitSucceededRef = useRef(false);
+  const guardActiveRef = useRef(attemptKind === "OFFICIAL");
+  const violationInFlightRef = useRef(false);
+  const lastViolationAtRef = useRef(0);
   const [answers, setAnswers] = useState(initialAnswers);
   const [remainingSeconds, setRemainingSeconds] = useState(() =>
     Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 1000)),
@@ -61,6 +68,20 @@ export default function AttemptRunner({
   const [flaggedIds, setFlaggedIds] = useState<Record<string, boolean>>({});
   const questionRefs = useRef<Array<HTMLElement | null>>([]);
   const [timerWarningDismissed, setTimerWarningDismissed] = useState(false);
+  const [violationCount, setViolationCount] = useState(initialViolationCount);
+  const [violationNotice, setViolationNotice] = useState<string | null>(null);
+  const [hasEnteredExam, setHasEnteredExam] = useState(
+    attemptKind !== "OFFICIAL",
+  );
+  const [guardError, setGuardError] = useState("");
+  const [isAutoSubmitted, setIsAutoSubmitted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const isOfficial = attemptKind === "OFFICIAL";
+  const violationsRemaining = Math.max(
+    0,
+    MAX_ATTEMPT_VIOLATIONS - violationCount,
+  );
 
   const currentQuestion = questions[currentIndex] ?? questions[0];
   const flaggedCount = questions.filter(
@@ -173,6 +194,7 @@ export default function AttemptRunner({
         throw new Error(await getErrorMessage(response));
       }
 
+      submitSucceededRef.current = true;
       router.push(`/attempts/${encodeURIComponent(attemptId)}/result`);
     } catch (reason) {
       setSubmitError(
@@ -185,6 +207,161 @@ export default function AttemptRunner({
       setShowConfirmation(false);
     }
   }, [attemptId, isSubmitting, persistAnswers, router]);
+
+  const reportViolation = useCallback(
+    async (reason: string) => {
+      if (!isOfficial || !guardActiveRef.current) return;
+      if (violationInFlightRef.current || isSubmitting) return;
+      if (timerSubmitStarted.current) return;
+      const now = Date.now();
+      if (now - lastViolationAtRef.current < 1_500) return;
+      lastViolationAtRef.current = now;
+      violationInFlightRef.current = true;
+      try {
+        const response = await fetch(
+          `/api/student/attempts/${encodeURIComponent(attemptId)}/violations`,
+          { method: "POST" },
+        );
+        const body: unknown = await response.json().catch(() => null);
+        if (!response.ok || !isRecord(body)) {
+          throw new Error("Could not record the violation.");
+        }
+        const count =
+          typeof body.violationCount === "number"
+            ? body.violationCount
+            : violationCount + 1;
+        setViolationCount(count);
+
+        if (count >= MAX_ATTEMPT_VIOLATIONS) {
+          guardActiveRef.current = false;
+          setViolationNotice(null);
+          setIsAutoSubmitted(true);
+          await submitAttempt();
+          if (!submitSucceededRef.current) {
+            setIsAutoSubmitted(false);
+            guardActiveRef.current = true;
+            setViolationNotice(
+              "Your test reached the warning limit, but submission could not be confirmed. Retry submission before continuing.",
+            );
+          }
+          return;
+        }
+
+        setViolationNotice(
+          `${reason} Warning ${count} of ${MAX_ATTEMPT_VIOLATIONS}. ` +
+            `If this happens ${MAX_ATTEMPT_VIOLATIONS - count} more time${
+              MAX_ATTEMPT_VIOLATIONS - count === 1 ? "" : "s"
+            }, your test will be submitted automatically.`,
+        );
+      } catch {
+        setViolationNotice(
+          `${reason} This could not be recorded — check your connection.`,
+        );
+      } finally {
+        violationInFlightRef.current = false;
+      }
+    },
+    [attemptId, isOfficial, isSubmitting, submitAttempt, violationCount],
+  );
+
+  async function requestFullscreen() {
+    setGuardError("");
+    const element = document.documentElement;
+    const request =
+      element.requestFullscreen ??
+      (element as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      }).webkitRequestFullscreen;
+    let entered = false;
+    if (request) {
+      try {
+        await request.call(element);
+        entered = Boolean(document.fullscreenElement);
+      } catch {
+        // Fullscreen may be unavailable (e.g. iOS Safari); continue anyway.
+      }
+    } else {
+      setGuardError(
+        "Fullscreen is not available on this device. The test still runs, and switching tabs or leaving the page will be recorded.",
+      );
+    }
+    setIsFullscreen(entered);
+    guardActiveRef.current = true;
+    setHasEnteredExam(true);
+  }
+
+  useEffect(() => {
+    if (!isOfficial || !hasEnteredExam || isAutoSubmitted) return;
+
+    function handleBlockedInteraction(event: Event) {
+      event.preventDefault();
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        void reportViolation("You left the test tab.");
+      }
+    }
+
+    function handleFullscreenChange() {
+      const fullscreen = Boolean(document.fullscreenElement);
+      setIsFullscreen(fullscreen);
+      if (!fullscreen && guardActiveRef.current) {
+        void reportViolation("You exited fullscreen.");
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      const blocked =
+        key === "f12" ||
+        ((event.ctrlKey || event.metaKey) &&
+          ["c", "x", "v", "a", "p", "s", "u"].includes(key)) ||
+        (event.metaKey &&
+          event.altKey &&
+          ["i", "j", "c", "u"].includes(key));
+      if (blocked) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+
+    document.addEventListener("contextmenu", handleBlockedInteraction);
+    document.addEventListener("copy", handleBlockedInteraction);
+    document.addEventListener("cut", handleBlockedInteraction);
+    document.addEventListener("paste", handleBlockedInteraction);
+    document.addEventListener("selectstart", handleBlockedInteraction);
+    document.addEventListener("dragstart", handleBlockedInteraction);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+    document.addEventListener("keydown", handleKeyDown, true);
+
+    return () => {
+      document.removeEventListener("contextmenu", handleBlockedInteraction);
+      document.removeEventListener("copy", handleBlockedInteraction);
+      document.removeEventListener("cut", handleBlockedInteraction);
+      document.removeEventListener("paste", handleBlockedInteraction);
+      document.removeEventListener("selectstart", handleBlockedInteraction);
+      document.removeEventListener("dragstart", handleBlockedInteraction);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener(
+        "webkitfullscreenchange",
+        handleFullscreenChange,
+      );
+      document.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [hasEnteredExam, isAutoSubmitted, isOfficial, reportViolation]);
+
+  useEffect(() => {
+    if (attemptKind !== "OFFICIAL") return;
+    return () => {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
+    };
+  }, [attemptKind]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -296,8 +473,60 @@ export default function AttemptRunner({
   const minutes = Math.floor(remainingSeconds / 60);
   const seconds = remainingSeconds % 60;
 
+  if (isOfficial && !hasEnteredExam) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-10">
+        <section className="w-full max-w-lg rounded-3xl border border-indigo-200 bg-white p-7 shadow-sm sm:p-9">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-700">
+            Official attempt
+          </p>
+          <h1 className="mt-2 text-2xl font-semibold text-zinc-950">
+            {testTitle}
+          </h1>
+          <ul className="mt-5 space-y-2 text-sm leading-6 text-zinc-700">
+            <li>• The test opens in fullscreen. Leaving fullscreen is recorded.</li>
+            <li>
+              • Switching tabs or leaving this page {MAX_ATTEMPT_VIOLATIONS}{" "}
+              times submits your test automatically.
+            </li>
+            <li>• Copying, pasting, and selecting text are disabled.</li>
+            <li>• Keep this device connected; answers save automatically.</li>
+          </ul>
+          {guardError && (
+            <p
+              className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+              role="alert"
+            >
+              {guardError}
+            </p>
+          )}
+          {violationCount > 0 && (
+            <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              {violationCount} of {MAX_ATTEMPT_VIOLATIONS} warnings already
+              recorded on this attempt.
+            </p>
+          )}
+          <button
+            className="mt-6 min-h-12 w-full rounded-xl bg-indigo-700 px-5 py-3 font-semibold text-white transition hover:bg-indigo-800"
+            onClick={() => void requestFullscreen()}
+            type="button"
+          >
+            Enter fullscreen &amp; start
+          </button>
+        </section>
+      </main>
+    );
+  }
+
   return (
-    <main className="min-h-screen bg-zinc-50 px-4 py-8 sm:px-6 lg:py-12">
+    <main
+      className="min-h-screen bg-zinc-50 px-4 py-8 sm:px-6 lg:py-12"
+      style={{
+        userSelect: isOfficial ? "none" : undefined,
+        WebkitUserSelect: isOfficial ? "none" : undefined,
+        WebkitTouchCallout: isOfficial ? "none" : undefined,
+      }}
+    >
       <div className="mx-auto max-w-4xl">
         <header className="sticky top-0 z-10 mb-7 rounded-2xl border border-zinc-200 bg-white/95 p-4 shadow-sm backdrop-blur sm:flex sm:items-center sm:justify-between">
           <div>
@@ -318,6 +547,69 @@ export default function AttemptRunner({
             {String(seconds).padStart(2, "0")}
           </p>
         </header>
+
+        {isOfficial && violationCount > 0 && (
+          <div
+            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-950"
+            role="status"
+          >
+            <p>
+              <span className="font-semibold">Exam rules:</span>{" "}
+              {violationCount} of {MAX_ATTEMPT_VIOLATIONS} warnings recorded (
+              {violationsRemaining} remaining).
+            </p>
+          </div>
+        )}
+
+        {violationNotice && isOfficial && !isAutoSubmitted && (
+          <div
+            aria-modal="true"
+            className="fixed inset-0 z-30 flex items-center justify-center bg-zinc-950/70 p-4"
+            role="alertdialog"
+          >
+            <section className="w-full max-w-lg rounded-3xl border border-red-300 bg-white p-6 shadow-xl sm:p-8">
+              <h2 className="text-xl font-semibold text-red-800">
+                Warning {violationCount} of {MAX_ATTEMPT_VIOLATIONS}
+              </h2>
+              <p className="mt-3 leading-6 text-zinc-700">{violationNotice}</p>
+              {!isFullscreen && (
+                <p className="mt-3 text-sm text-zinc-600">
+                  Return to fullscreen to keep taking the test.
+                </p>
+              )}
+              <button
+                className="mt-6 min-h-11 w-full rounded-xl bg-indigo-700 px-5 py-2.5 font-semibold text-white hover:bg-indigo-800"
+                onClick={() => {
+                  setViolationNotice(null);
+                  if (!isFullscreen) {
+                    void requestFullscreen();
+                  }
+                }}
+                type="button"
+              >
+                {isFullscreen ? "Continue test" : "Return to fullscreen"}
+              </button>
+            </section>
+          </div>
+        )}
+
+        {isAutoSubmitted && (
+          <div
+            aria-modal="true"
+            className="fixed inset-0 z-30 flex items-center justify-center bg-zinc-950/70 p-4"
+            role="alertdialog"
+          >
+            <section className="w-full max-w-lg rounded-3xl border border-red-300 bg-white p-6 shadow-xl sm:p-8">
+              <h2 className="text-xl font-semibold text-red-800">
+                Test submitted
+              </h2>
+              <p className="mt-3 leading-6 text-zinc-700">
+                You reached {MAX_ATTEMPT_VIOLATIONS} warnings, so your test was
+                submitted automatically. Redirecting to your result…
+              </p>
+            </section>
+          </div>
+        )}
 
         {remainingSeconds <= 300 &&
           remainingSeconds > 0 &&
