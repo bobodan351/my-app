@@ -317,6 +317,9 @@ export default function AttemptRunner({
         key === "f12" ||
         ((event.ctrlKey || event.metaKey) &&
           ["c", "x", "v", "a", "p", "s", "u"].includes(key)) ||
+        ((event.ctrlKey || event.metaKey) &&
+          event.shiftKey &&
+          ["i", "j", "k", "c"].includes(key)) ||
         (event.metaKey &&
           event.altKey &&
           ["i", "j", "c", "u"].includes(key));

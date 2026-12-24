@@ -3,7 +3,7 @@ import pg from "pg";
 
 const { WebSocketServer } = ws;
 
-const LIVE_PATH = "/api/admin/live/ws";
+const LIVE_PATH = "/live/ws";
 const BROADCAST_INTERVAL_MS = 5_000;
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const SESSION_COOKIE_NAMES = [
@@ -255,49 +255,59 @@ export function attachLiveWebSocket(httpServer, options = {}) {
   }
 
   async function onUpgrade(request, socket, head) {
-    const url = new URL(request.url || "", `http://${request.headers.host}`);
-    if (url.pathname !== LIVE_PATH) {
-      return;
-    }
-
-    if (!isSameOrigin(request)) {
-      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-
     try {
-      const token = getSessionToken(request.headers.cookie);
-      const allowed = await isAdminSession(pool, token, new Date());
+      const url = new URL(request.url || "", `http://${request.headers.host}`);
+      if (url.pathname !== LIVE_PATH) {
+        return;
+      }
+
+      if (!isSameOrigin(request)) {
+        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+
+      let allowed = false;
+      try {
+        const token = getSessionToken(request.headers.cookie);
+        allowed = await isAdminSession(pool, token, new Date());
+      } catch (error) {
+        console.error("[live] auth check failed:", error);
+        socket.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+        socket.destroy();
+        return;
+      }
       if (!allowed) {
         socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
         socket.destroy();
         return;
       }
-    } catch (error) {
-      console.error("[live] auth check failed:", error);
-      socket.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
-      socket.destroy();
-      return;
-    }
 
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      ws.isAdmin = true;
-      alive.add(ws);
-      ws.on("pong", () => alive.add(ws));
-      ws.on("message", () => {
-        // Clients do not send commands; ignore anything they send.
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        ws.isAdmin = true;
+        alive.add(ws);
+        ws.on("pong", () => alive.add(ws));
+        ws.on("message", () => {
+          // Clients do not send commands; ignore anything they send.
+        });
+        ws.on("close", () => {
+          alive.delete(ws);
+          stopTimersIfIdle();
+        });
+        ws.on("error", () => {
+          alive.delete(ws);
+          stopTimersIfIdle();
+        });
+        wss.emit("connection", ws, request);
       });
-      ws.on("close", () => {
-        alive.delete(ws);
-        stopTimersIfIdle();
-      });
-      ws.on("error", () => {
-        alive.delete(ws);
-        stopTimersIfIdle();
-      });
-      wss.emit("connection", ws, request);
-    });
+    } catch (error) {
+      console.error("[live] upgrade failed:", error);
+      try {
+        socket.destroy();
+      } catch {
+        // Socket already gone.
+      }
+    }
   }
 
   httpServer.on("upgrade", onUpgrade);

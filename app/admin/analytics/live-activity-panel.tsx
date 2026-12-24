@@ -84,7 +84,9 @@ function StatCard({
   );
 }
 
-type ConnectionState = "connecting" | "live" | "reconnecting";
+type ConnectionState = "connecting" | "live" | "polling";
+
+const POLL_INTERVAL_MS = 10_000;
 
 export default function LiveActivityPanel({
   initial,
@@ -96,41 +98,85 @@ export default function LiveActivityPanel({
   const [now, setNow] = useState(() => Date.now());
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
   const attemptsRef = useRef(0);
   const unmountedRef = useRef(false);
+  const pollingRef = useRef(false);
+
+  const applySnapshot = useCallback((message: unknown) => {
+    if (!isLiveSnapshot(message)) return;
+    setSnapshot({
+      generatedAt: message.generatedAt,
+      summary: message.summary,
+      tests: message.tests,
+      attempts: message.attempts,
+    });
+    setNow(Date.now());
+  }, []);
+
+  const pollOnce = useCallback(async () => {
+    try {
+      const response = await fetch("/api/admin/analytics/live", {
+        cache: "no-store",
+      });
+      if (!response.ok) return;
+      const body: unknown = await response.json();
+      applySnapshot(body);
+    } catch {
+      // Keep polling; the next tick may succeed.
+    }
+  }, [applySnapshot]);
+
+  const stopPolling = useCallback(() => {
+    pollingRef.current = false;
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  const startPolling = useCallback(() => {
+    if (pollingRef.current) return;
+    pollingRef.current = true;
+    setConnection("polling");
+    void pollOnce();
+    pollTimerRef.current = window.setInterval(() => {
+      void pollOnce();
+    }, POLL_INTERVAL_MS);
+  }, [pollOnce]);
 
   const connect = useCallback(() => {
     if (unmountedRef.current) return;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${protocol}//${window.location.host}/api/admin/live/ws`;
+    const url = `${protocol}//${window.location.host}/live/ws`;
 
     let socket: WebSocket;
     try {
       socket = new WebSocket(url);
     } catch {
+      startPolling();
       const delay = Math.min(30_000, 1_000 * 2 ** attemptsRef.current);
       attemptsRef.current += 1;
       reconnectTimerRef.current = window.setTimeout(connect, delay);
       return;
     }
     socketRef.current = socket;
+    const connectTimeout = window.setTimeout(() => {
+      if (socketRef.current === socket && socket.readyState !== WebSocket.OPEN) {
+        startPolling();
+        socket.close();
+      }
+    }, 5_000);
 
     socket.onopen = () => {
+      window.clearTimeout(connectTimeout);
       attemptsRef.current = 0;
+      stopPolling();
       setConnection("live");
     };
     socket.onmessage = (event) => {
       try {
-        const message: unknown = JSON.parse(String(event.data));
-        if (isLiveSnapshot(message)) {
-          setSnapshot({
-            generatedAt: message.generatedAt,
-            summary: message.summary,
-            tests: message.tests,
-            attempts: message.attempts,
-          });
-          setNow(Date.now());
-        }
+        applySnapshot(JSON.parse(String(event.data)));
       } catch {
         // Ignore malformed messages.
       }
@@ -139,16 +185,17 @@ export default function LiveActivityPanel({
       // onclose handles reconnection.
     };
     socket.onclose = () => {
+      window.clearTimeout(connectTimeout);
       if (socketRef.current === socket) {
         socketRef.current = null;
       }
       if (unmountedRef.current) return;
-      setConnection("reconnecting");
+      startPolling();
       const delay = Math.min(30_000, 1_000 * 2 ** attemptsRef.current);
       attemptsRef.current += 1;
       reconnectTimerRef.current = window.setTimeout(connect, delay);
     };
-  }, []);
+  }, [applySnapshot, startPolling, stopPolling]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -158,9 +205,10 @@ export default function LiveActivityPanel({
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
       }
+      stopPolling();
       socketRef.current?.close();
     };
-  }, [connect]);
+  }, [connect, stopPolling]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
@@ -196,7 +244,7 @@ export default function LiveActivityPanel({
             ? "Live"
             : connection === "connecting"
               ? "Connecting…"
-              : "Reconnecting…"}
+              : "Polling (live updates reconnecting)"}
         </span>
       </div>
 

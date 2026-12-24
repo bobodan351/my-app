@@ -337,3 +337,30 @@ export async function getLiveAttempts(
     lastActivityAt: attempt.updatedAt,
   }));
 }
+
+export async function getLiveSnapshot(now: Date = new Date()) {
+  const [summary, tests, attempts] = await Promise.all([
+    getLiveActivitySummary(now),
+    getLiveTestActivity(now),
+    getLiveAttempts(now),
+  ]);
+
+  return {
+    type: "snapshot" as const,
+    generatedAt: summary.generatedAt.toISOString(),
+    summary: {
+      officialInProgress: summary.officialInProgress,
+      practiceInProgress: summary.practiceInProgress,
+      activeInLastFiveMinutes: summary.activeInLastFiveMinutes,
+      activeSessions: summary.activeSessions,
+      recentWindowMinutes: summary.recentWindowMinutes,
+    },
+    tests,
+    attempts: attempts.map((attempt) => ({
+      ...attempt,
+      startedAt: attempt.startedAt.toISOString(),
+      expiresAt: attempt.expiresAt.toISOString(),
+      lastActivityAt: attempt.lastActivityAt.toISOString(),
+    })),
+  };
+}
