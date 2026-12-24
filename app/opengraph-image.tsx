@@ -47,7 +47,7 @@ export default function Image() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <div style={{ fontSize: 62, fontWeight: 800, lineHeight: 1.1 }}>
+          <div style={{ fontSize: 62, fontWeight: 700, lineHeight: 1.1 }}>
             Nigerian CBT Exam Simulator
           </div>
           <div style={{ fontSize: 30, color: "#c7d2fe" }}>

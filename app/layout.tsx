@@ -60,13 +60,10 @@ export const metadata: Metadata = {
     locale: "en_NG",
     countryName: "Nigeria",
     siteName: SITE_NAME,
-    title: SITE_TITLE,
-    description: SITE_DESCRIPTION,
+    url: "./",
   },
   twitter: {
     card: "summary_large_image",
-    title: SITE_TITLE,
-    description: SITE_DESCRIPTION,
   },
 };
 
